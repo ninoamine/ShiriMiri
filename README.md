@@ -21,6 +21,7 @@ shirimiri cache clear
   re-checked after 5 minutes. `--refresh` bypasses the cache. Git sources are
   shallow clones with history dropped.
 - **Render:** Helm SDK, client-side. No cluster call and no `helm` binary needed.
+- **Skip unchanged:** a hash of the rendered manifests is stored in ConfigMap `shirimiri-release-<release>`; an identical re-install is skipped (`--force` overrides).
 - **Apply:** server-side apply (field manager `shirimiri`), Namespaces and CRDs
   first, every object labelled `shirimiri.io/release=<release>`.
 

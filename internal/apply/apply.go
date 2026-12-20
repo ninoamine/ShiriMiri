@@ -4,8 +4,12 @@ package apply
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -15,6 +19,7 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -57,13 +62,21 @@ func rank(kind string) int {
 // Apply server-side applies every object into the cluster of the given
 // kubeconfig context ("" = current). Returns "kind/name" for each applied object.
 func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release string, objs []*unstructured.Unstructured) ([]string, error) {
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	rules.ExplicitPath = kubeconfig
-	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: kubeContext})
-	cfg, err := cc.ClientConfig()
+	cfg, err := restConfig(kubeconfig, kubeContext)
 	if err != nil {
 		return nil, err
 	}
+	return applyWith(ctx, cfg, namespace, release, objs)
+}
+
+func restConfig(kubeconfig, kubeContext string) (*rest.Config, error) {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = kubeconfig
+	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: kubeContext})
+	return cc.ClientConfig()
+}
+
+func applyWith(ctx context.Context, cfg *rest.Config, namespace, release string, objs []*unstructured.Unstructured) ([]string, error) {
 	dyn, err := dynamic.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -119,4 +132,62 @@ func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release stri
 		done = append(done, gvk.Kind+"/"+o.GetName())
 	}
 	return done, nil
+}
+
+var cmGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+
+// Hash returns the digest of a rendered manifest.
+func Hash(manifest string) string {
+	sum := sha256.Sum256([]byte(manifest))
+	return hex.EncodeToString(sum[:])
+}
+
+func stateName(release string) string { return "shirimiri-release-" + release }
+
+// Unchanged reports whether the release was last applied with exactly this
+// manifest hash. A missing state (first install, deleted ConfigMap) is "changed".
+func Unchanged(ctx context.Context, kubeconfig, kubeContext, namespace, release, hash string) (bool, error) {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return false, err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return false, err
+	}
+	cm, err := dyn.Resource(cmGVR).Namespace(namespace).Get(ctx, stateName(release), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	got, _, _ := unstructured.NestedString(cm.Object, "data", "manifestHash")
+	return got == hash, nil
+}
+
+// SaveHash records the hash of the manifest that was just applied.
+func SaveHash(ctx context.Context, kubeconfig, kubeContext, namespace, release, hash string) error {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	cm := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"name": stateName(release), "namespace": namespace,
+			"labels": map[string]any{"shirimiri.io/release": release}},
+		"data": map[string]any{"manifestHash": hash},
+	}}
+	data, err := cm.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	force := true
+	_, err = dyn.Resource(cmGVR).Namespace(namespace).Patch(ctx, stateName(release), types.ApplyPatchType, data,
+		metav1.PatchOptions{FieldManager: fieldManager, Force: &force})
+	return err
 }

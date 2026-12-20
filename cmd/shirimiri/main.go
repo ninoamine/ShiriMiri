@@ -69,6 +69,7 @@ func run() error {
 	refresh := fs.Bool("refresh", false, "ignore cached entries")
 	s3ep := fs.String("s3-endpoint", "", "S3 endpoint (default s3.amazonaws.com)")
 	s3insecure := fs.Bool("s3-insecure", false, "use HTTP for the S3 endpoint")
+	force := fs.Bool("force", false, "apply even if the rendered manifests are unchanged")
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig path")
 	kctx := fs.String("context", "", "kubeconfig context")
 	var values, set multi
@@ -107,6 +108,17 @@ func run() error {
 		fmt.Println(manifest)
 		return nil
 	}
+	hash := apply.Hash(manifest)
+	if !*force {
+		same, err := apply.Unchanged(ctx, *kubeconfig, *kctx, *ns, release, hash)
+		if err != nil {
+			return err
+		}
+		if same {
+			fmt.Printf("release %q unchanged, skipped (use --force to re-apply)\n", release)
+			return nil
+		}
+	}
 	objs, err := apply.Parse(manifest)
 	if err != nil {
 		return err
@@ -115,5 +127,8 @@ func run() error {
 	for _, d := range done {
 		fmt.Println("applied", d)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return apply.SaveHash(ctx, *kubeconfig, *kctx, *ns, release, hash)
 }
