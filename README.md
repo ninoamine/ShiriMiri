@@ -36,3 +36,16 @@ not vendored in `charts/`, git auth, registry login, a UI.
 go test ./...
 go build ./cmd/shirimiri
 ```
+
+## Run as a server (Docker)
+
+```
+export SHIRIMIRI_TOKEN=$(openssl rand -hex 24)
+docker compose up --build
+curl -H "Authorization: Bearer $SHIRIMIRI_TOKEN" localhost:8080/v1/installs \
+  -d '{"release":"web","chart":"oci://ghcr.io/org/charts/app:1.2.3","namespace":"web"}'
+```
+
+The token is mandatory; the server refuses to start without it. The cluster comes
+from the mounted kubeconfig, or from the in-cluster service account when none is
+set. `/data/cache` holds the chart cache and can be deleted at any time.

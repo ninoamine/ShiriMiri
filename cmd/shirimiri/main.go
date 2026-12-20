@@ -5,6 +5,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/ninoamine/shirimiri/internal/engine"
+	"github.com/ninoamine/shirimiri/internal/server"
+	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -18,6 +22,7 @@ import (
 const usage = `usage:
   shirimiri render  <release> --chart <ref> [flags]   print rendered manifests
   shirimiri install <release> --chart <ref> [flags]   render and apply to the cluster
+  shirimiri serve [--addr :8080]                      run the API (needs SHIRIMIRI_TOKEN)
   shirimiri cache clear                               empty the local cache
 
 chart/values refs: local path | oci://host/repo/chart:1.2.3 |
@@ -48,6 +53,9 @@ func run() error {
 		return err
 	}
 	cmd := os.Args[1]
+	if cmd == "serve" {
+		return serve(c)
+	}
 	if cmd == "cache" {
 		if len(os.Args) == 3 && os.Args[2] == "clear" {
 			return c.Clear()
@@ -131,4 +139,27 @@ func run() error {
 		return err
 	}
 	return apply.SaveHash(ctx, *kubeconfig, *kctx, *ns, release, hash)
+}
+
+func serve(c *cache.Cache) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "listen address")
+	kubeconfig := fs.String("kubeconfig", os.Getenv("KUBECONFIG"), "kubeconfig path (empty: in-cluster)")
+	kctx := fs.String("context", "", "kubeconfig context")
+	s3ep := fs.String("s3-endpoint", "", "S3 endpoint")
+	s3insecure := fs.Bool("s3-insecure", false, "use HTTP for the S3 endpoint")
+	if err := fs.Parse(os.Args[2:]); err != nil {
+		return err
+	}
+	if d := os.Getenv("SHIRIMIRI_DATA"); d != "" {
+		c.Root = d + "/cache"
+	}
+	e := &engine.Engine{Cache: c, Kubeconfig: *kubeconfig, KubeCtx: *kctx, S3Endpoint: *s3ep, S3Insecure: *s3insecure,
+		Logf: func(f string, a ...any) { log.Printf(f, a...) }}
+	h, err := server.New(e, os.Getenv("SHIRIMIRI_TOKEN"))
+	if err != nil {
+		return err
+	}
+	log.Printf("listening on %s, cache at %s", *addr, c.Root)
+	return http.ListenAndServe(*addr, h)
 }
