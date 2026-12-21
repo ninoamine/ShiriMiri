@@ -50,3 +50,19 @@ curl -H "Authorization: Bearer $SHIRIMIRI_TOKEN" localhost:8080/v1/installs \
 The token is mandatory; the server refuses to start without it. The cluster comes
 from the mounted kubeconfig, or from the in-cluster service account when none is
 set. `/data/cache` holds the chart cache and can be deleted at any time.
+
+## Private sources
+
+Credentials come from environment variables and are scoped to one host, so a
+token is never sent to a different server.
+
+| Source | Variables |
+| --- | --- |
+| Git over HTTPS | `SHIRIMIRI_GIT_HOST` (default `github.com`), `SHIRIMIRI_GIT_TOKEN` |
+| Git over SSH (`git+ssh://git@host/org/repo.git`) | `SHIRIMIRI_GIT_HOST`, `SHIRIMIRI_GIT_SSH_KEY` (path to a private key; host key checked against `~/.ssh/known_hosts`) |
+| OCI registry | `SHIRIMIRI_OCI_HOST`, `SHIRIMIRI_OCI_USERNAME`, `SHIRIMIRI_OCI_PASSWORD` |
+| S3 | the usual `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (or `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`) |
+
+Fetched private content is stored in the cache like any other, so protect the cache directory (`/data` in Docker).
+
+`render` assumes Kubernetes 1.31 unless you pass `--kube-version`; `install` asks the cluster.
