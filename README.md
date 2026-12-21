@@ -66,3 +66,16 @@ token is never sent to a different server.
 Fetched private content is stored in the cache like any other, so protect the cache directory (`/data` in Docker).
 
 `render` assumes Kubernetes 1.31 unless you pass `--kube-version`; `install` asks the cluster.
+
+## Docker Desktop's Kubernetes
+
+Docker Desktop's kubeconfig points at `https://127.0.0.1:6443`, which inside the
+container is the container itself, so the server fails with `reach cluster:
+connection refused`. Use a copy of the kubeconfig whose `server:` is
+`https://kubernetes.docker.internal:6443` (that name is in the cluster's
+certificate; `host.docker.internal` is not) and map it in compose:
+
+```yaml
+    extra_hosts:
+      - "kubernetes.docker.internal:host-gateway"
+```
