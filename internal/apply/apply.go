@@ -191,3 +191,25 @@ func SaveHash(ctx context.Context, kubeconfig, kubeContext, namespace, release, 
 		metav1.PatchOptions{FieldManager: fieldManager, Force: &force})
 	return err
 }
+
+// EnsureNamespace creates the namespace if it does not exist (server-side apply, idempotent).
+func EnsureNamespace(ctx context.Context, kubeconfig, kubeContext, namespace string) error {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	ns := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": namespace}}}
+	data, err := ns.MarshalJSON()
+	if err != nil {
+		return err
+	}
+	force := true
+	_, err = dyn.Resource(schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}).
+		Patch(ctx, namespace, types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: fieldManager, Force: &force})
+	return err
+}

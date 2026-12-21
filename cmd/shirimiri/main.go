@@ -13,10 +13,7 @@ import (
 	"os/signal"
 	"strings"
 
-	"github.com/ninoamine/shirimiri/internal/apply"
 	"github.com/ninoamine/shirimiri/internal/cache"
-	"github.com/ninoamine/shirimiri/internal/render"
-	"github.com/ninoamine/shirimiri/internal/source"
 )
 
 const usage = `usage:
@@ -77,6 +74,7 @@ func run() error {
 	refresh := fs.Bool("refresh", false, "ignore cached entries")
 	s3ep := fs.String("s3-endpoint", "", "S3 endpoint (default s3.amazonaws.com)")
 	s3insecure := fs.Bool("s3-insecure", false, "use HTTP for the S3 endpoint")
+	createNS := fs.Bool("create-namespace", false, "create the target namespace if it does not exist")
 	force := fs.Bool("force", false, "apply even if the rendered manifests are unchanged")
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig path")
 	kctx := fs.String("context", "", "kubeconfig context")
@@ -89,56 +87,25 @@ func run() error {
 	if *chart == "" {
 		return fmt.Errorf("--chart is required")
 	}
-	so := source.Options{
-		Cache: c, Version: *version, Refresh: *refresh,
-		S3Endpoint: *s3ep, S3Insecure: *s3insecure,
-		Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) },
-	}
-	chartPath, err := source.Resolve(ctx, *chart, so)
-	if err != nil {
-		return err
-	}
-	var vfiles []string
-	for _, v := range values {
-		p, err := source.Resolve(ctx, v, so) // values may come from a different source than the chart
-		if err != nil {
-			return err
-		}
-		vfiles = append(vfiles, p)
-	}
-	manifest, err := render.Render(ctx, render.Input{
-		ChartPath: chartPath, ReleaseName: release, Namespace: *ns, ValueFiles: vfiles, Set: set,
-	})
-	if err != nil {
-		return err
-	}
-	if cmd == "render" {
-		fmt.Println(manifest)
-		return nil
-	}
-	hash := apply.Hash(manifest)
-	if !*force {
-		same, err := apply.Unchanged(ctx, *kubeconfig, *kctx, *ns, release, hash)
-		if err != nil {
-			return err
-		}
-		if same {
-			fmt.Printf("release %q unchanged, skipped (use --force to re-apply)\n", release)
-			return nil
+	e := &engine.Engine{Cache: c, Kubeconfig: *kubeconfig, KubeCtx: *kctx, S3Endpoint: *s3ep, S3Insecure: *s3insecure,
+		Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}
+	res, err := e.Install(ctx, engine.Request{Release: release, Chart: *chart, Version: *version, Namespace: *ns,
+		Values: values, Set: set, Refresh: *refresh, Force: *force, CreateNamespace: *createNS, RenderOnly: cmd == "render"})
+	if res != nil {
+		for _, d := range res.Applied {
+			fmt.Println("applied", d)
 		}
 	}
-	objs, err := apply.Parse(manifest)
 	if err != nil {
 		return err
 	}
-	done, err := apply.Apply(ctx, *kubeconfig, *kctx, *ns, release, objs)
-	for _, d := range done {
-		fmt.Println("applied", d)
+	switch res.Status {
+	case "rendered":
+		fmt.Println(res.Manifest)
+	case "unchanged":
+		fmt.Printf("release %q unchanged, skipped (use --force to re-apply)\n", release)
 	}
-	if err != nil {
-		return err
-	}
-	return apply.SaveHash(ctx, *kubeconfig, *kctx, *ns, release, hash)
+	return nil
 }
 
 func serve(c *cache.Cache) error {

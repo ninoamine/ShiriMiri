@@ -22,6 +22,7 @@ shirimiri cache clear
   shallow clones with history dropped.
 - **Render:** Helm SDK, client-side. No cluster call and no `helm` binary needed.
 - **Skip unchanged:** a hash of the rendered manifests is stored in ConfigMap `shirimiri-release-<release>`; an identical re-install is skipped (`--force` overrides).
+- **Namespace:** `install` does not create it unless you pass `--create-namespace` (API: `"createNamespace": true`).
 - **Apply:** server-side apply (field manager `shirimiri`), Namespaces and CRDs
   first, every object labelled `shirimiri.io/release=<release>`.
 

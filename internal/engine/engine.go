@@ -14,15 +14,16 @@ import (
 
 // Request is one install. JSON tags double as the server API.
 type Request struct {
-	Release    string   `json:"release"`
-	Chart      string   `json:"chart"`
-	Version    string   `json:"version,omitempty"`
-	Namespace  string   `json:"namespace,omitempty"`
-	Values     []string `json:"values,omitempty"`
-	Set        []string `json:"set,omitempty"`
-	Refresh    bool     `json:"refresh,omitempty"`
-	Force      bool     `json:"force,omitempty"`
-	RenderOnly bool     `json:"renderOnly,omitempty"`
+	Release         string   `json:"release"`
+	Chart           string   `json:"chart"`
+	Version         string   `json:"version,omitempty"`
+	Namespace       string   `json:"namespace,omitempty"`
+	Values          []string `json:"values,omitempty"`
+	Set             []string `json:"set,omitempty"`
+	Refresh         bool     `json:"refresh,omitempty"`
+	Force           bool     `json:"force,omitempty"`
+	CreateNamespace bool     `json:"createNamespace,omitempty"` // opt-in: create the namespace if missing
+	RenderOnly      bool     `json:"renderOnly,omitempty"`
 }
 
 // Result describes what happened.
@@ -81,6 +82,11 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 		}
 		if same {
 			return &Result{Status: "unchanged", Hash: hash}, nil
+		}
+	}
+	if r.CreateNamespace {
+		if err := apply.EnsureNamespace(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace); err != nil {
+			return nil, fmt.Errorf("create namespace %s: %w", r.Namespace, err)
 		}
 	}
 	objs, err := apply.Parse(manifest)
