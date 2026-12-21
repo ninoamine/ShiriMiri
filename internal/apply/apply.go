@@ -213,3 +213,29 @@ func EnsureNamespace(ctx context.Context, kubeconfig, kubeContext, namespace str
 		Patch(ctx, namespace, types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: fieldManager, Force: &force})
 	return err
 }
+
+// Capabilities asks the cluster for its version and served API versions so
+// charts render for the cluster they will be applied to.
+func Capabilities(ctx context.Context, kubeconfig, kubeContext string) (string, []string, error) {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return "", nil, err
+	}
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return "", nil, err
+	}
+	v, err := dc.ServerVersion()
+	if err != nil {
+		return "", nil, err
+	}
+	_, lists, _ := dc.ServerGroupsAndResources() // partial results are fine
+	var apis []string
+	for _, l := range lists {
+		apis = append(apis, l.GroupVersion)
+		for _, r := range l.APIResources {
+			apis = append(apis, l.GroupVersion+"/"+r.Kind)
+		}
+	}
+	return v.GitVersion, apis, nil
+}

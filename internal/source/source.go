@@ -24,6 +24,9 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/transport"
+	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
+	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"helm.sh/helm/v3/pkg/registry"
@@ -35,6 +38,29 @@ import (
 // HTTP URL) is trusted before being fetched again.
 const MutableTTL = 5 * time.Minute
 
+// Auth holds credentials for private sources. Each is scoped to one host so a
+// token is never sent to a different server than the one it was issued for.
+type Auth struct {
+	GitHost   string // host the git token / ssh key applies to (default github.com)
+	GitToken  string // HTTPS token, sent as basic-auth password
+	GitSSHKey string // path to a private key for ssh:// URLs
+	OCIHost   string // registry host the credentials apply to
+	OCIUser   string
+	OCIPass   string
+}
+
+// AuthFromEnv reads SHIRIMIRI_GIT_HOST, SHIRIMIRI_GIT_TOKEN, SHIRIMIRI_GIT_SSH_KEY,
+// SHIRIMIRI_OCI_HOST, SHIRIMIRI_OCI_USERNAME and SHIRIMIRI_OCI_PASSWORD.
+func AuthFromEnv() Auth {
+	a := Auth{GitHost: os.Getenv("SHIRIMIRI_GIT_HOST"), GitToken: os.Getenv("SHIRIMIRI_GIT_TOKEN"),
+		GitSSHKey: os.Getenv("SHIRIMIRI_GIT_SSH_KEY"), OCIHost: os.Getenv("SHIRIMIRI_OCI_HOST"),
+		OCIUser: os.Getenv("SHIRIMIRI_OCI_USERNAME"), OCIPass: os.Getenv("SHIRIMIRI_OCI_PASSWORD")}
+	if a.GitHost == "" {
+		a.GitHost = "github.com"
+	}
+	return a
+}
+
 // Options tune resolution.
 type Options struct {
 	Cache      *cache.Cache
@@ -43,6 +69,7 @@ type Options struct {
 	S3Endpoint string // e.g. minio.local:9000; default s3.amazonaws.com
 	S3Insecure bool   // plain HTTP to the S3 endpoint
 	S3Region   string
+	Auth       Auth
 	Logf       func(format string, args ...any)
 }
 
@@ -110,6 +137,12 @@ func resolveOCI(ctx context.Context, ref string, o Options) (string, error) {
 		if err != nil {
 			return err
 		}
+		host := r[:strings.Index(r, "/")]
+		if o.Auth.OCIUser != "" && host == o.Auth.OCIHost {
+			if err := rc.Login(host, registry.LoginOptBasicAuth(o.Auth.OCIUser, o.Auth.OCIPass)); err != nil {
+				return fmt.Errorf("oci login %s: %w", host, err)
+			}
+		}
 		res, err := rc.Pull(r, registry.PullOptWithChart(true))
 		if err != nil {
 			return fmt.Errorf("oci pull %s: %w", r, err)
@@ -131,9 +164,13 @@ func resolveGit(ctx context.Context, ref string, o Options) (string, error) {
 	if shaRe.MatchString(gitRef) || semverRe.MatchString(gitRef) {
 		ttl = 0
 	}
+	auth, err := gitAuth(u, o.Auth)
+	if err != nil {
+		return "", err
+	}
 	// The cache entry is the whole shallow checkout; the sub path is joined after.
 	dir, err := cached(o, "git+"+repo+"#"+gitRef, ttl, func(tmp string) error {
-		opts := &git.CloneOptions{URL: repo, Depth: 1, SingleBranch: true}
+		opts := &git.CloneOptions{URL: repo, Depth: 1, SingleBranch: true, Auth: auth}
 		if gitRef != "" && !shaRe.MatchString(gitRef) {
 			// Try as tag, then as branch.
 			opts.ReferenceName = plumbing.NewTagReferenceName(gitRef)
@@ -212,4 +249,32 @@ func resolveHTTP(ctx context.Context, ref string, o Options) (string, error) {
 		_, err = io.Copy(f, resp.Body)
 		return err
 	})
+}
+
+// gitAuth picks credentials for u, only when its host matches the configured one.
+func gitAuth(u *url.URL, a Auth) (transport.AuthMethod, error) {
+	if u.Hostname() != a.GitHost {
+		return nil, nil
+	}
+	switch u.Scheme {
+	case "ssh":
+		if a.GitSSHKey == "" {
+			return nil, nil
+		}
+		user := "git"
+		if u.User != nil && u.User.Username() != "" {
+			user = u.User.Username()
+		}
+		k, err := gitssh.NewPublicKeysFromFile(user, a.GitSSHKey, "")
+		if err != nil {
+			return nil, fmt.Errorf("ssh key %s: %w", a.GitSSHKey, err)
+		}
+		return k, nil
+	case "https":
+		if a.GitToken == "" {
+			return nil, nil
+		}
+		return &githttp.BasicAuth{Username: "x-access-token", Password: a.GitToken}, nil
+	}
+	return nil, nil
 }

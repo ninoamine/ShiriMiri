@@ -23,6 +23,7 @@ type Request struct {
 	Refresh         bool     `json:"refresh,omitempty"`
 	Force           bool     `json:"force,omitempty"`
 	CreateNamespace bool     `json:"createNamespace,omitempty"` // opt-in: create the namespace if missing
+	KubeVersion     string   `json:"kubeVersion,omitempty"`     // render-only override, e.g. 1.31.0
 	RenderOnly      bool     `json:"renderOnly,omitempty"`
 }
 
@@ -53,7 +54,7 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 		r.Namespace = "default"
 	}
 	so := source.Options{Cache: e.Cache, Version: r.Version, Refresh: r.Refresh,
-		S3Endpoint: e.S3Endpoint, S3Insecure: e.S3Insecure, Logf: e.Logf}
+		S3Endpoint: e.S3Endpoint, S3Insecure: e.S3Insecure, Auth: source.AuthFromEnv(), Logf: e.Logf}
 	chartPath, err := source.Resolve(ctx, r.Chart, so)
 	if err != nil {
 		return nil, err
@@ -66,8 +67,16 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 		}
 		vfiles = append(vfiles, p)
 	}
-	manifest, err := render.Render(ctx, render.Input{ChartPath: chartPath, ReleaseName: r.Release,
-		Namespace: r.Namespace, ValueFiles: vfiles, Set: r.Set})
+	in := render.Input{ChartPath: chartPath, ReleaseName: r.Release,
+		Namespace: r.Namespace, ValueFiles: vfiles, Set: r.Set, KubeVersion: r.KubeVersion}
+	if !r.RenderOnly { // render for the cluster the manifests will be applied to
+		kv, apis, err := apply.Capabilities(ctx, e.Kubeconfig, e.KubeCtx)
+		if err != nil {
+			return nil, fmt.Errorf("reach cluster: %w", err)
+		}
+		in.KubeVersion, in.APIVersions = kv, apis
+	}
+	manifest, err := render.Render(ctx, in)
 	if err != nil {
 		return nil, err
 	}

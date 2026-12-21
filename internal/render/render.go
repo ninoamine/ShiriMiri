@@ -9,6 +9,7 @@ import (
 
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/strvals"
 	"sigs.k8s.io/yaml"
 )
@@ -20,7 +21,13 @@ type Input struct {
 	Namespace   string
 	ValueFiles  []string // local files, merged in order (later wins)
 	Set         []string // key=val overrides, applied last
+	KubeVersion string   // e.g. 1.31.0; empty means DefaultKubeVersion
+	APIVersions []string // cluster API versions for .Capabilities; may be empty
 }
+
+// DefaultKubeVersion is assumed when rendering without a cluster. Helm's own
+// default (1.20) is too old for most current charts' kubeVersion constraints.
+const DefaultKubeVersion = "1.31.0"
 
 // Render returns the multi-document YAML manifest.
 func Render(ctx context.Context, in Input) (string, error) {
@@ -50,6 +57,14 @@ func Render(ctx context.Context, in Input) (string, error) {
 	}
 	inst := action.NewInstall(&action.Configuration{})
 	inst.DryRun, inst.ClientOnly, inst.Replace = true, true, true
+	kv := in.KubeVersion
+	if kv == "" {
+		kv = DefaultKubeVersion
+	}
+	if inst.KubeVersion, err = chartutil.ParseKubeVersion(kv); err != nil {
+		return "", fmt.Errorf("kube version %q: %w", kv, err)
+	}
+	inst.APIVersions = chartutil.VersionSet(in.APIVersions)
 	inst.ReleaseName, inst.Namespace = in.ReleaseName, in.Namespace
 	rel, err := inst.RunWithContext(ctx, ch, vals)
 	if err != nil {

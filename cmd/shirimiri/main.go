@@ -74,6 +74,7 @@ func run() error {
 	refresh := fs.Bool("refresh", false, "ignore cached entries")
 	s3ep := fs.String("s3-endpoint", "", "S3 endpoint (default s3.amazonaws.com)")
 	s3insecure := fs.Bool("s3-insecure", false, "use HTTP for the S3 endpoint")
+	kubeVersion := fs.String("kube-version", "", "kube version to render for (render only; install uses the cluster)")
 	createNS := fs.Bool("create-namespace", false, "create the target namespace if it does not exist")
 	force := fs.Bool("force", false, "apply even if the rendered manifests are unchanged")
 	kubeconfig := fs.String("kubeconfig", "", "kubeconfig path")
@@ -90,7 +91,7 @@ func run() error {
 	e := &engine.Engine{Cache: c, Kubeconfig: *kubeconfig, KubeCtx: *kctx, S3Endpoint: *s3ep, S3Insecure: *s3insecure,
 		Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}
 	res, err := e.Install(ctx, engine.Request{Release: release, Chart: *chart, Version: *version, Namespace: *ns,
-		Values: values, Set: set, Refresh: *refresh, Force: *force, CreateNamespace: *createNS, RenderOnly: cmd == "render"})
+		Values: values, Set: set, Refresh: *refresh, Force: *force, CreateNamespace: *createNS, KubeVersion: *kubeVersion, RenderOnly: cmd == "render"})
 	if res != nil {
 		for _, d := range res.Applied {
 			fmt.Println("applied", d)
