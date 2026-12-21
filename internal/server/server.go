@@ -34,6 +34,14 @@ func New(e *engine.Engine, token string) (http.Handler, error) {
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
+	mux.HandleFunc("DELETE /v1/installs/{release}", func(w http.ResponseWriter, r *http.Request) {
+		res, err := e.Uninstall(r.Context(), r.PathValue("release"), r.URL.Query().Get("namespace"), r.URL.Query().Get("dryRun") == "true")
+		if err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
 	return auth(token, mux), nil
 }
 

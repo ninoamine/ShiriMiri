@@ -19,6 +19,7 @@ import (
 const usage = `usage:
   shirimiri render  <release> --chart <ref> [flags]   print rendered manifests
   shirimiri install <release> --chart <ref> [flags]   render and apply to the cluster
+  shirimiri uninstall <release> [--namespace ns] [--dry-run]  delete what the release applied
   shirimiri serve [--addr :8080]                      run the API (needs SHIRIMIRI_TOKEN)
   shirimiri cache clear                               empty the local cache
 
@@ -59,6 +60,9 @@ func run() error {
 		}
 		return fmt.Errorf("usage: shirimiri cache clear")
 	}
+	if cmd == "uninstall" {
+		return uninstall(ctx, c)
+	}
 	if cmd != "render" && cmd != "install" {
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -96,6 +100,9 @@ func run() error {
 		for _, d := range res.Applied {
 			fmt.Println("applied", d)
 		}
+		for _, d := range res.Pruned {
+			fmt.Println("pruned", d)
+		}
 	}
 	if err != nil {
 		return err
@@ -130,4 +137,33 @@ func serve(c *cache.Cache) error {
 	}
 	log.Printf("listening on %s, cache at %s", *addr, c.Root)
 	return http.ListenAndServe(*addr, h)
+}
+
+func uninstall(ctx context.Context, c *cache.Cache) error {
+	if len(os.Args) < 3 {
+		return fmt.Errorf("uninstall needs a release name")
+	}
+	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+	ns := fs.String("namespace", "default", "release namespace")
+	dry := fs.Bool("dry-run", false, "only list what would be deleted")
+	kubeconfig := fs.String("kubeconfig", "", "kubeconfig path")
+	kctx := fs.String("context", "", "kubeconfig context")
+	if err := fs.Parse(os.Args[3:]); err != nil {
+		return err
+	}
+	e := &engine.Engine{Cache: c, Kubeconfig: *kubeconfig, KubeCtx: *kctx}
+	res, err := e.Uninstall(ctx, os.Args[2], *ns, *dry)
+	if res != nil {
+		verb := "deleted"
+		if *dry {
+			verb = "would delete"
+		}
+		for _, d := range res.Pruned {
+			fmt.Println(verb, d)
+		}
+		for _, d := range res.Skipped {
+			fmt.Println("kept   ", d, "(namespaces and CRDs are never deleted)")
+		}
+	}
+	return err
 }

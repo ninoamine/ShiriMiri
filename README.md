@@ -23,12 +23,13 @@ shirimiri cache clear
 - **Render:** Helm SDK, client-side. No cluster call and no `helm` binary needed.
 - **Skip unchanged:** a hash of the rendered manifests is stored in ConfigMap `shirimiri-release-<release>`; an identical re-install is skipped (`--force` overrides).
 - **Namespace:** `install` does not create it unless you pass `--create-namespace` (API: `"createNamespace": true`).
+- **Prune and uninstall:** the state ConfigMap also records an inventory of applied objects. After a successful apply, objects the chart no longer renders are deleted; `shirimiri uninstall <release> [--dry-run]` (API: `DELETE /v1/installs/{release}?namespace=ns&dryRun=true`) deletes everything the release applied, then its state. Namespaces and CRDs are never deleted. A failed apply prunes nothing.
 - **Apply:** server-side apply (field manager `shirimiri`), Namespaces and CRDs
   first, every object labelled `shirimiri.io/release=<release>`.
 
 ## Not yet
 
-Release state and prune, hooks and tests, uninstall, chart dependencies that are
+Hooks and tests, chart dependencies that are
 not vendored in `charts/`, git auth, registry login, a UI.
 
 ## Develop

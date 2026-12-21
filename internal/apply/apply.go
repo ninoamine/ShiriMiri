@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -61,7 +62,7 @@ func rank(kind string) int {
 
 // Apply server-side applies every object into the cluster of the given
 // kubeconfig context ("" = current). Returns "kind/name" for each applied object.
-func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release string, objs []*unstructured.Unstructured) ([]string, error) {
+func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release string, objs []*unstructured.Unstructured) ([]Ref, error) {
 	cfg, err := restConfig(kubeconfig, kubeContext)
 	if err != nil {
 		return nil, err
@@ -76,7 +77,7 @@ func restConfig(kubeconfig, kubeContext string) (*rest.Config, error) {
 	return cc.ClientConfig()
 }
 
-func applyWith(ctx context.Context, cfg *rest.Config, namespace, release string, objs []*unstructured.Unstructured) ([]string, error) {
+func applyWith(ctx context.Context, cfg *rest.Config, namespace, release string, objs []*unstructured.Unstructured) ([]Ref, error) {
 	dyn, err := dynamic.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -91,7 +92,7 @@ func applyWith(ctx context.Context, cfg *rest.Config, namespace, release string,
 	}
 	mapper := restmapper.NewDiscoveryRESTMapper(groups)
 
-	var done []string
+	var done []Ref
 	for _, o := range objs {
 		gvk := o.GroupVersionKind()
 		m, err := mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
@@ -129,7 +130,7 @@ func applyWith(ctx context.Context, cfg *rest.Config, namespace, release string,
 		if _, err := ri.Patch(ctx, o.GetName(), types.ApplyPatchType, data, metav1.PatchOptions{FieldManager: fieldManager, Force: &force}); err != nil {
 			return done, fmt.Errorf("apply %s/%s: %w", gvk.Kind, o.GetName(), err)
 		}
-		done = append(done, gvk.Kind+"/"+o.GetName())
+		done = append(done, Ref{Group: gvk.Group, Version: gvk.Version, Kind: gvk.Kind, Namespace: o.GetNamespace(), Name: o.GetName()})
 	}
 	return done, nil
 }
@@ -144,35 +145,74 @@ func Hash(manifest string) string {
 
 func stateName(release string) string { return "shirimiri-release-" + release }
 
-// Unchanged reports whether the release was last applied with exactly this
-// manifest hash. A missing state (first install, deleted ConfigMap) is "changed".
-func Unchanged(ctx context.Context, kubeconfig, kubeContext, namespace, release, hash string) (bool, error) {
+// Ref identifies one applied object.
+type Ref struct {
+	Group     string `json:"group,omitempty"`
+	Version   string `json:"version"`
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+}
+
+func (r Ref) String() string {
+	if r.Namespace != "" {
+		return r.Kind + "/" + r.Name + " (" + r.Namespace + ")"
+	}
+	return r.Kind + "/" + r.Name
+}
+
+// Protected objects are never pruned or uninstalled: deleting a Namespace or a
+// CRD would destroy data that does not belong to the release alone.
+func (r Ref) Protected() bool {
+	return r.Kind == "Namespace" || r.Kind == "CustomResourceDefinition"
+}
+
+// State is what shirimiri remembers about a release, kept in a ConfigMap in the
+// release namespace so it lives and dies with the cluster.
+type State struct {
+	Hash      string
+	Inventory []Ref
+}
+
+// LoadState returns the release state, or nil if the release is unknown.
+func LoadState(ctx context.Context, kubeconfig, kubeContext, namespace, release string) (*State, error) {
 	cfg, err := restConfig(kubeconfig, kubeContext)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	dyn, err := dynamic.NewForConfig(cfg)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	cm, err := dyn.Resource(cmGVR).Namespace(namespace).Get(ctx, stateName(release), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	got, _, _ := unstructured.NestedString(cm.Object, "data", "manifestHash")
-	return got == hash, nil
+	st := &State{}
+	st.Hash, _, _ = unstructured.NestedString(cm.Object, "data", "manifestHash")
+	inv, _, _ := unstructured.NestedString(cm.Object, "data", "inventory")
+	if inv != "" {
+		if err := json.Unmarshal([]byte(inv), &st.Inventory); err != nil {
+			return nil, fmt.Errorf("release state inventory: %w", err)
+		}
+	}
+	return st, nil
 }
 
-// SaveHash records the hash of the manifest that was just applied.
-func SaveHash(ctx context.Context, kubeconfig, kubeContext, namespace, release, hash string) error {
+// SaveState records the hash and inventory of what was just applied.
+func SaveState(ctx context.Context, kubeconfig, kubeContext, namespace, release string, st State) error {
 	cfg, err := restConfig(kubeconfig, kubeContext)
 	if err != nil {
 		return err
 	}
 	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	inv, err := json.Marshal(st.Inventory)
 	if err != nil {
 		return err
 	}
@@ -180,7 +220,7 @@ func SaveHash(ctx context.Context, kubeconfig, kubeContext, namespace, release, 
 		"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": map[string]any{"name": stateName(release), "namespace": namespace,
 			"labels": map[string]any{"shirimiri.io/release": release}},
-		"data": map[string]any{"manifestHash": hash},
+		"data": map[string]any{"manifestHash": st.Hash, "inventory": string(inv)},
 	}}
 	data, err := cm.MarshalJSON()
 	if err != nil {
@@ -190,6 +230,84 @@ func SaveHash(ctx context.Context, kubeconfig, kubeContext, namespace, release, 
 	_, err = dyn.Resource(cmGVR).Namespace(namespace).Patch(ctx, stateName(release), types.ApplyPatchType, data,
 		metav1.PatchOptions{FieldManager: fieldManager, Force: &force})
 	return err
+}
+
+// DeleteState removes the release state ConfigMap.
+func DeleteState(ctx context.Context, kubeconfig, kubeContext, namespace, release string) error {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	err = dyn.Resource(cmGVR).Namespace(namespace).Delete(ctx, stateName(release), metav1.DeleteOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// Stale returns the refs in old that are not in current.
+func Stale(old, current []Ref) []Ref {
+	keep := map[Ref]bool{}
+	for _, r := range current {
+		keep[r] = true
+	}
+	var out []Ref
+	for _, r := range old {
+		if !keep[r] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Delete removes the given objects, ignoring ones that are already gone.
+// Protected refs are skipped and returned in skipped.
+func Delete(ctx context.Context, kubeconfig, kubeContext string, refs []Ref) (deleted, skipped []Ref, err error) {
+	cfg, err := restConfig(kubeconfig, kubeContext)
+	if err != nil {
+		return nil, nil, err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	groups, err := restmapper.GetAPIGroupResources(dc)
+	if err != nil {
+		return nil, nil, err
+	}
+	mapper := restmapper.NewDiscoveryRESTMapper(groups)
+	// Reverse order: dependents (applied later) go before what they depend on.
+	for i := len(refs) - 1; i >= 0; i-- {
+		r := refs[i]
+		if r.Protected() {
+			skipped = append(skipped, r)
+			continue
+		}
+		m, merr := mapper.RESTMapping(schema.GroupKind{Group: r.Group, Kind: r.Kind}, r.Version)
+		if merr != nil {
+			if meta.IsNoMatchError(merr) { // the kind is gone, so its objects are too
+				continue
+			}
+			return deleted, skipped, merr
+		}
+		var ri dynamic.ResourceInterface = dyn.Resource(m.Resource)
+		if m.Scope.Name() == meta.RESTScopeNameNamespace {
+			ri = dyn.Resource(m.Resource).Namespace(r.Namespace)
+		}
+		if derr := ri.Delete(ctx, r.Name, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+			return deleted, skipped, fmt.Errorf("delete %s: %w", r, derr)
+		}
+		deleted = append(deleted, r)
+	}
+	return deleted, skipped, nil
 }
 
 // EnsureNamespace creates the namespace if it does not exist (server-side apply, idempotent).
