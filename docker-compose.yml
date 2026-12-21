@@ -1,0 +1,12 @@
+services:
+  shirimiri:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      SHIRIMIRI_TOKEN: ${SHIRIMIRI_TOKEN:?set SHIRIMIRI_TOKEN}
+      KUBECONFIG: /kube/config
+    volumes:
+      - shirimiri-data:/data
+      - ${HOME}/.kube:/kube:ro
+volumes:
+  shirimiri-data:
