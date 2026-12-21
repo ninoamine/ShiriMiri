@@ -30,7 +30,7 @@ shirimiri cache clear
 ## Not yet
 
 Hooks and tests, chart dependencies that are
-not vendored in `charts/`, git auth, registry login, a UI.
+not vendored in `charts/`, a UI.
 
 ## Develop
 
