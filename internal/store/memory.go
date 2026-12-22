@@ -19,7 +19,7 @@ type Memory struct {
 }
 
 func NewMemory() *Memory {
-	return &Memory{ctxs: map[string]Context{"default": {Name: "default", Color: "#e9c46a", Labels: map[string]string{}}},
+	return &Memory{ctxs: map[string]Context{"default": {Name: "default", Color: "#3b82f6", Labels: map[string]string{}}},
 		sessions: map[string]int64{}, settings: map[string]string{}}
 }
 
