@@ -4,14 +4,16 @@
 <body>
 {{if .User}}
 <aside>
-  <a class="brand" href="/contexts"><img src="/static/logo.svg" alt="">ShiriMiri</a>
+  <a class="brand" href="/settings/contexts"><img src="/static/logo.svg" alt="">ShiriMiri</a>
   <div class="side-label">Context</div>
   <details class="switch"><summary>{{if .Current}}{{range .Contexts}}{{if eq .Name $.Current}}<span class="dot" style="background:{{.Color}}"></span>{{.Name}}{{end}}{{end}}{{else}}All contexts{{end}}<span class="caret">▾</span></summary>
     <div class="menu">
       {{range .Contexts}}<a href="/c/{{.Name}}" class="{{if eq .Name $.Current}}on{{end}}"><span class="dot" style="background:{{.Color}}"></span>{{.Name}}</a>{{end}}
-      <a href="/contexts">Manage contexts…</a>
+      <a href="/settings/contexts">Manage contexts…</a>
     </div></details>
-  <nav><a href="/contexts" class="{{if or (eq .Page "contexts") (eq .Page "context")}}on{{end}}">Contexts</a><a href="/settings" class="{{if eq .Page "settings"}}on{{end}}">Settings</a></nav>
+  <nav><div class="side-label">Settings</div>
+    <a href="/settings/general" class="{{if eq .Page "settings"}}on{{end}}">General</a>
+    <a href="/settings/contexts" class="{{if or (eq .Page "contexts") (eq .Page "context")}}on{{end}}">Contexts</a></nav>
   <div class="user"><span>{{.User}}</span><form method="post" action="/logout"><button>Sign out</button></form></div>
 </aside>
 {{end}}

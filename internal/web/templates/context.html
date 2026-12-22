@@ -4,7 +4,7 @@
 <label for="col">Color</label><input id="col" name="color" type="color" value="{{.Context.Color}}">
 <label for="l">Labels</label><textarea id="l" name="labels">{{if .Form}}{{index .Form "labels"}}{{else}}{{labels .Context.Labels}}{{end}}</textarea>
 <p class="hint">One key=value per line. The name cannot be changed.</p>
-<p class="row"><button>Save</button><a class="btn ghost" href="/contexts">Back</a></p></form></div>
+<p class="row"><button>Save</button><a class="btn ghost" href="/settings/contexts">Back</a></p></form></div>
 {{if ne .Context.Name "default"}}<div class="card"><h2>Delete</h2>
 <details><summary>Delete this context…</summary>
 <form method="post" action="/c/{{.Context.Name}}/delete"><p class="hint">This cannot be undone.</p><button class="danger">Yes, delete {{.Context.Name}}</button></form></details></div>{{end}}

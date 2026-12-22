@@ -56,7 +56,7 @@ func loc(w *httptest.ResponseRecorder) string { return w.Header().Get("Location"
 
 func TestFirstRunSetupThenLogin(t *testing.T) {
 	c, _, _ := newClient(t)
-	if w := c.do("GET", "/contexts", nil); w.Code != 303 || loc(w) != "/setup" {
+	if w := c.do("GET", "/settings/contexts", nil); w.Code != 303 || loc(w) != "/setup" {
 		t.Fatalf("before setup: %d %s", w.Code, loc(w))
 	}
 	if w := c.do("POST", "/setup", url.Values{"username": {"amine"}, "password": {"short"}, "confirm": {"short"}}); w.Code != 422 {
@@ -65,10 +65,10 @@ func TestFirstRunSetupThenLogin(t *testing.T) {
 	if w := c.do("POST", "/setup", url.Values{"username": {"amine"}, "password": {"long-enough-pass"}, "confirm": {"different-pass-1"}}); w.Code != 422 {
 		t.Errorf("mismatch: %d", w.Code)
 	}
-	if w := c.do("POST", "/setup", url.Values{"username": {"amine"}, "password": {"long-enough-pass"}, "confirm": {"long-enough-pass"}}); w.Code != 303 || loc(w) != "/contexts" {
+	if w := c.do("POST", "/setup", url.Values{"username": {"amine"}, "password": {"long-enough-pass"}, "confirm": {"long-enough-pass"}}); w.Code != 303 || loc(w) != "/settings/contexts" {
 		t.Fatalf("setup: %d %s", w.Code, loc(w))
 	}
-	if w := c.do("GET", "/contexts", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "default") {
+	if w := c.do("GET", "/settings/contexts", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "default") {
 		t.Fatalf("contexts after setup: %d", w.Code)
 	}
 	// setup is closed once a user exists
@@ -76,7 +76,7 @@ func TestFirstRunSetupThenLogin(t *testing.T) {
 		t.Errorf("setup stays open: %d %s", w.Code, loc(w))
 	}
 	c.do("POST", "/logout", nil)
-	if w := c.do("GET", "/contexts", nil); loc(w) != "/login" {
+	if w := c.do("GET", "/settings/contexts", nil); loc(w) != "/login" {
 		t.Errorf("logged out but page served: %d", w.Code)
 	}
 	if w := c.do("POST", "/login", url.Values{"username": {"amine"}, "password": {"nope"}}); w.Code != 401 {
@@ -99,7 +99,7 @@ func loggedIn(t *testing.T) (*client, *store.Memory, *kv.Memory) {
 func TestContextLifecycle(t *testing.T) {
 	c, _, _ := loggedIn(t)
 	create := func(name string) *httptest.ResponseRecorder {
-		return c.do("POST", "/contexts", url.Values{"name": {name}, "description": {"d"}, "color": {"#aabbcc"}, "labels": {"tier=prod"}})
+		return c.do("POST", "/settings/contexts", url.Values{"name": {name}, "description": {"d"}, "color": {"#aabbcc"}, "labels": {"tier=prod"}})
 	}
 	if w := create("production"); w.Code != 303 || loc(w) != "/c/production?msg=Context+created." {
 		t.Fatalf("create: %d %s", w.Code, loc(w))
@@ -123,7 +123,7 @@ func TestContextLifecycle(t *testing.T) {
 	if w := c.do("POST", "/c/default/delete", nil); !strings.Contains(loc(w), "err=") {
 		t.Errorf("default delete allowed: %s", loc(w))
 	}
-	if w := c.do("POST", "/c/production/delete", nil); loc(w) != "/contexts?msg=Context+deleted." {
+	if w := c.do("POST", "/c/production/delete", nil); loc(w) != "/settings/contexts?msg=Context+deleted." {
 		t.Errorf("delete: %s", loc(w))
 	}
 	if w := c.do("GET", "/c/production", nil); w.Code != 303 {
@@ -133,19 +133,19 @@ func TestContextLifecycle(t *testing.T) {
 
 func TestEscapesUserText(t *testing.T) {
 	c, _, _ := loggedIn(t)
-	c.do("POST", "/contexts", url.Values{"name": {"x"}, "description": {"<script>alert(1)</script>"}})
-	if b := c.do("GET", "/contexts", nil).Body.String(); strings.Contains(b, "<script>alert") {
+	c.do("POST", "/settings/contexts", url.Values{"name": {"x"}, "description": {"<script>alert(1)</script>"}})
+	if b := c.do("GET", "/settings/contexts", nil).Body.String(); strings.Contains(b, "<script>alert") {
 		t.Error("description not escaped")
 	}
 }
 
 func TestCrossSiteRefused(t *testing.T) {
 	c, _, _ := loggedIn(t)
-	w := c.do("POST", "/contexts", url.Values{"name": {"evil"}}, "Origin", "https://evil.example")
+	w := c.do("POST", "/settings/contexts", url.Values{"name": {"evil"}}, "Origin", "https://evil.example")
 	if w.Code != 403 {
 		t.Errorf("foreign Origin: %d", w.Code)
 	}
-	w = c.do("POST", "/contexts", url.Values{"name": {"evil"}}, "Sec-Fetch-Site", "cross-site")
+	w = c.do("POST", "/settings/contexts", url.Values{"name": {"evil"}}, "Sec-Fetch-Site", "cross-site")
 	if w.Code != 403 {
 		t.Errorf("cross-site fetch: %d", w.Code)
 	}
@@ -153,33 +153,33 @@ func TestCrossSiteRefused(t *testing.T) {
 
 func TestSettingsAndRefresh(t *testing.T) {
 	c, db, k := loggedIn(t)
-	if w := c.do("POST", "/settings", url.Values{"ttl": {"1"}}); w.Code != 422 {
+	if w := c.do("POST", "/settings/general", url.Values{"ttl": {"1"}}); w.Code != 422 {
 		t.Errorf("1s accepted: %d", w.Code)
 	}
-	if w := c.do("POST", "/settings", url.Values{"ttl": {"abc"}}); w.Code != 422 {
+	if w := c.do("POST", "/settings/general", url.Values{"ttl": {"abc"}}); w.Code != 422 {
 		t.Errorf("non-number accepted: %d", w.Code)
 	}
-	if w := c.do("POST", "/settings", url.Values{"ttl": {"600"}}); w.Code != 303 {
+	if w := c.do("POST", "/settings/general", url.Values{"ttl": {"600"}}); w.Code != 303 {
 		t.Errorf("save: %d", w.Code)
 	}
 	if v, _, _ := db.GetSetting(nil, contexts.SettingTTL); v != "600" {
 		t.Errorf("persisted %q", v)
 	}
-	c.do("GET", "/contexts", nil)
+	c.do("GET", "/settings/contexts", nil)
 	if k.Len() == 0 {
 		t.Fatal("nothing cached")
 	}
-	if w := c.do("POST", "/cache/refresh", url.Values{"next": {"//evil.example"}}); loc(w) != "/contexts?msg=Cache+refreshed." {
+	if w := c.do("POST", "/cache/refresh", url.Values{"next": {"//evil.example"}}); loc(w) != "/settings/contexts?msg=Cache+refreshed." {
 		t.Errorf("open redirect or failure: %s", loc(w))
 	}
 	if k.Len() != 0 {
 		t.Error("refresh kept keys")
 	}
 	k.Down = true
-	if w := c.do("POST", "/cache/refresh", url.Values{"next": {"/settings"}}); !strings.Contains(loc(w), "err=") {
+	if w := c.do("POST", "/cache/refresh", url.Values{"next": {"/settings/general"}}); !strings.Contains(loc(w), "err=") {
 		t.Errorf("down refresh should report error: %s", loc(w))
 	}
-	if w := c.do("GET", "/contexts", nil); w.Code != 200 {
+	if w := c.do("GET", "/settings/contexts", nil); w.Code != 200 {
 		t.Errorf("UI broke with Valkey down: %d", w.Code)
 	}
 }

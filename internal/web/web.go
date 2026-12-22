@@ -72,14 +72,22 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("GET /setup", u.setupPage)
 	mux.HandleFunc("POST /setup", u.setup)
 	mux.HandleFunc("POST /logout", u.authed(u.logout))
-	mux.HandleFunc("GET /{$}", u.authed(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/contexts", http.StatusSeeOther) }))
-	mux.HandleFunc("GET /contexts", u.authed(u.list))
-	mux.HandleFunc("POST /contexts", u.authed(u.create))
+	mux.HandleFunc("GET /{$}", u.authed(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/settings/contexts", http.StatusSeeOther)
+	}))
+	mux.HandleFunc("GET /settings/contexts", u.authed(u.list))
+	mux.HandleFunc("GET /contexts", u.authed(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/settings/contexts", http.StatusSeeOther)
+	}))
+	mux.HandleFunc("GET /settings", u.authed(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/settings/general", http.StatusSeeOther)
+	}))
+	mux.HandleFunc("POST /settings/contexts", u.authed(u.create))
 	mux.HandleFunc("GET /c/{name}", u.authed(u.detail))
 	mux.HandleFunc("POST /c/{name}", u.authed(u.update))
 	mux.HandleFunc("POST /c/{name}/delete", u.authed(u.remove))
-	mux.HandleFunc("GET /settings", u.authed(u.settings))
-	mux.HandleFunc("POST /settings", u.authed(u.saveSettings))
+	mux.HandleFunc("GET /settings/general", u.authed(u.settings))
+	mux.HandleFunc("POST /settings/general", u.authed(u.saveSettings))
 	mux.HandleFunc("POST /cache/refresh", u.authed(u.refresh))
 	return sameOrigin(mux)
 }
@@ -229,7 +237,7 @@ func (u *UI) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not start a session", http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/contexts", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/contexts", http.StatusSeeOther)
 }
 
 func (u *UI) logout(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +292,7 @@ func (u *UI) setup(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_ = u.startSession(w, r, usr.ID)
 	}
-	http.Redirect(w, r, "/contexts", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings/contexts", http.StatusSeeOther)
 }
 
 // ---- contexts ----
@@ -327,7 +335,7 @@ func (u *UI) create(w http.ResponseWriter, r *http.Request) {
 func (u *UI) detail(w http.ResponseWriter, r *http.Request) {
 	c, err := u.Contexts.Get(r.Context(), r.PathValue("name"))
 	if errors.Is(err, store.ErrNotFound) {
-		redirect(w, r, "/contexts", "", "That context does not exist.")
+		redirect(w, r, "/settings/contexts", "", "That context does not exist.")
 		return
 	}
 	if err != nil {
@@ -342,7 +350,7 @@ func (u *UI) update(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	cur, err := u.Contexts.Get(r.Context(), name)
 	if err != nil {
-		redirect(w, r, "/contexts", "", "That context does not exist.")
+		redirect(w, r, "/settings/contexts", "", "That context does not exist.")
 		return
 	}
 	c, err := formContext(r, cur.Name)
@@ -375,7 +383,7 @@ func (u *UI) remove(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/c/"+url.PathEscape(name), "", msg)
 		return
 	}
-	redirect(w, r, "/contexts", "Context deleted.", "")
+	redirect(w, r, "/settings/contexts", "Context deleted.", "")
 }
 
 // ---- settings and cache ----
@@ -397,11 +405,11 @@ func (u *UI) saveSettings(w http.ResponseWriter, r *http.Request) {
 		u.render(w, r, http.StatusUnprocessableEntity, "settings", &view{Err: msg, TTL: u.Contexts.TTL(), CacheUp: u.Contexts.CacheUp(r.Context())})
 		return
 	}
-	redirect(w, r, "/settings", "Settings saved.", "")
+	redirect(w, r, "/settings/general", "Settings saved.", "")
 }
 
 func (u *UI) refresh(w http.ResponseWriter, r *http.Request) {
-	back := "/contexts"
+	back := "/settings/contexts"
 	if n := r.FormValue("next"); strings.HasPrefix(n, "/") && !strings.HasPrefix(n, "//") && !strings.Contains(n, "?") {
 		back = n
 	}

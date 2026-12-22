@@ -50,3 +50,4 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 form.inline{display:inline}
 details>summary{cursor:pointer;color:var(--danger)}
 @media(max-width:760px){body{flex-direction:column}aside{width:auto;height:auto;position:static}.user{margin-top:1rem}}
+.side-label{margin-top:.2rem}aside nav .side-label{margin-top:.4rem}
