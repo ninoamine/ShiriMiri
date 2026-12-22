@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ShiriMiri">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f6df0"/><stop offset="1" stop-color="#16327a"/></linearGradient></defs>
-  <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <path d="M33 8c1.5 9 5 15 11 24H20c5-5 9-12 13-24z" fill="#f4f7fc"/>
-  <path d="M15 34c10 3 24 3 34 0 2 0 3 1.2 3 2.5S51 39 49 39.5c-11 2.3-23 2.3-34 0-2-.5-3-1.7-3-3S13 34 15 34z" fill="#dbe5f7"/>
-  <path d="M21 41c7 2.5 15 2.5 22 0v5c0 7-5 11-11 11s-11-4-11-11z" fill="#0b1730"/>
-  <ellipse cx="27" cy="47" rx="2.2" ry="2.6" fill="#35e0c9"/><ellipse cx="37" cy="47" rx="2.2" ry="2.6" fill="#35e0c9"/>
-  <path d="M33 17l1.5 3.4 3.7.4-2.8 2.5.8 3.6L33 25l-3.2 1.9.8-3.6-2.8-2.5 3.7-.4z" fill="#2f6df0"/>
+  <rect width="64" height="64" rx="14" fill="#101526"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M32 8l4.6 19.4L56 32l-19.4 4.6L32 56l-4.6-19.4L8 32l19.4-4.6z" fill="#8b5cf6" fill-opacity=".22" stroke="#8b5cf6" stroke-width="2.6"/>
+    <path d="M44 20l6-6M20 20l-6-6M44 44l6 6M20 44l-6 6" stroke="#8b5cf6" stroke-width="2"/>
+    <path d="M32 23.5l8.5 8.5-8.5 8.5-8.5-8.5z" stroke="#22d3ee" stroke-width="2.2"/>
+  </g>
+  <circle cx="32" cy="32" r="3" fill="#22d3ee"/>
 </svg>

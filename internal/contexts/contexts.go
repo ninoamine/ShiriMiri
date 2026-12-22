@@ -26,7 +26,7 @@ const (
 	DefaultTTL     = 5 * time.Minute
 	MinTTL         = 5 * time.Second
 	MaxTTL         = 30 * 24 * time.Hour
-	DefaultColor   = "#3b82f6"
+	DefaultColor   = "#8b5cf6"
 	maxDescription = 500
 	maxLabels      = 20
 )
@@ -152,7 +152,7 @@ func Normalize(c store.Context) (store.Context, error) {
 		c.Color = DefaultColor
 	}
 	if !colorRe.MatchString(c.Color) {
-		return c, fmt.Errorf("%w: color must look like #3b82f6", ErrInvalid)
+		return c, fmt.Errorf("%w: color must look like #8b5cf6", ErrInvalid)
 	}
 	c.Color = strings.ToLower(c.Color)
 	if c.Labels == nil {
