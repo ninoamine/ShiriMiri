@@ -1,0 +1,16 @@
+{{define "content"}}<h1>Contexts</h1>
+<div class="card"><div class="row"><span class="status">Cache: {{if .CacheUp}}Valkey connected{{else}}Valkey not reachable (reading from the database){{end}}</span><span class="spacer"></span>
+<form method="post" action="/cache/refresh" class="inline"><input type="hidden" name="next" value="/contexts"><button class="ghost">Refresh cache</button></form></div></div>
+<div class="card"><table><thead><tr><th>Name</th><th>Description</th><th>Labels</th><th>Updated</th></tr></thead><tbody>
+{{range .Contexts}}<tr><td><span class="dot" style="background:{{.Color}}"></span> <a href="/c/{{.Name}}">{{.Name}}</a></td><td>{{.Description}}</td>
+<td>{{range $k, $v := .Labels}}<span class="chip">{{$k}}={{$v}}</span>{{end}}</td><td>{{ago .UpdatedAt}}</td></tr>
+{{end}}</tbody></table></div>
+<div class="card"><h2>New context</h2>
+<form method="post" action="/contexts">
+<label for="n">Name</label><input id="n" name="name" type="text" value="{{index .Form "name"}}" pattern="[A-Za-z0-9-]{1,63}" maxlength="63" required placeholder="development">
+<p class="hint">Letters, digits and dashes. Must be unique.</p>
+<label for="d">Description</label><input id="d" name="description" type="text" value="{{index .Form "description"}}" maxlength="500">
+<label for="col">Color</label><input id="col" name="color" type="color" value="{{index .Form "color"}}">
+<label for="l">Labels</label><textarea id="l" name="labels" placeholder="tier=non-prod&#10;team=platform">{{index .Form "labels"}}</textarea>
+<p class="hint">One key=value per line.</p>
+<p><button>Create context</button></p></form></div>{{end}}

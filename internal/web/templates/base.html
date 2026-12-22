@@ -1,0 +1,22 @@
+{{define "base"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShiriMiri</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+{{if .User}}
+<header>
+  <a class="brand" href="/contexts"><img src="/static/logo.svg" alt="">ShiriMiri</a>
+  <details class="switch"><summary>{{if .Current}}{{range .Contexts}}{{if eq .Name $.Current}}<span class="dot" style="background:{{.Color}}"></span> {{.Name}}{{end}}{{end}}{{else}}All contexts{{end}} ▾</summary>
+    <div class="menu">
+      {{range .Contexts}}<a href="/c/{{.Name}}" class="{{if eq .Name $.Current}}on{{end}}"><span class="dot" style="background:{{.Color}}"></span>{{.Name}}</a>{{end}}
+      <a href="/contexts">Manage contexts…</a>
+    </div></details>
+  <span class="spacer"></span>
+  <span class="status">{{.User}}</span>
+  <form method="post" action="/logout" class="inline"><button class="ghost">Sign out</button></form>
+</header>
+<nav class="tabs"><a href="/contexts" class="{{if or (eq .Page "contexts") (eq .Page "context")}}on{{end}}">Contexts</a><a href="/settings" class="{{if eq .Page "settings"}}on{{end}}">Settings</a></nav>
+{{end}}
+<main{{if not .User}} class="center"{{end}}>
+{{if .Msg}}<div class="flash ok" role="status">{{.Msg}}</div>{{end}}{{if .Err}}<div class="flash err" role="alert">{{.Err}}</div>{{end}}
+{{template "content" .}}
+</main></body></html>{{end}}

@@ -8,13 +8,14 @@ import (
 
 	"github.com/ninoamine/shirimiri/internal/cache"
 	"github.com/ninoamine/shirimiri/internal/engine"
+	"github.com/ninoamine/shirimiri/internal/kv"
 )
 
 func TestAuthAndRender(t *testing.T) {
 	if _, err := New(&engine.Engine{}, ""); err == nil {
 		t.Fatal("empty token must be rejected")
 	}
-	h, _ := New(&engine.Engine{Cache: &cache.Cache{Root: t.TempDir()}}, "s3cret")
+	h, _ := New(&engine.Engine{Cache: &cache.Cache{KV: kv.NewMemory(), Work: t.TempDir()}}, "s3cret")
 	do := func(tok, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/v1/installs", strings.NewReader(body))
 		if tok != "" {

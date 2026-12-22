@@ -8,7 +8,7 @@ source lifecycle planned). First slice: a fast, cache-first Helm installer.
 ```
 shirimiri render  <release> --chart <ref> [--values <ref>]... [--set k=v]...
 shirimiri install <release> --chart <ref> [--namespace ns] [--context ctx]
-shirimiri cache clear
+shirimiri cache clear        # empties the Valkey chart cache
 ```
 
 - **Chart sources:** local path, `oci://host/repo/chart:1.2.3`,
@@ -16,7 +16,7 @@ shirimiri cache clear
   (use `--s3-endpoint`, `--s3-insecure` for MinIO; credentials from the usual
   `AWS_*` environment variables), `https://.../chart.tgz`.
 - **Values** accept any of the same sources, independent of the chart's source.
-- **Cache:** `$XDG_CACHE_HOME/shirimiri`. Pinned versions (semver tags, commit
+- **Cache:** Valkey only, nothing is cached on disk (set `SHIRIMIRI_VALKEY_ADDR`; without it every source is fetched each time). Pinned versions (semver tags, commit
   SHAs) are cached forever; mutable refs (branches, S3 keys, HTTP URLs) are
   re-checked after 5 minutes. `--refresh` bypasses the cache. Git sources are
   shallow clones with history dropped.
@@ -30,7 +30,7 @@ shirimiri cache clear
 ## Not yet
 
 Hooks and tests, chart dependencies that are
-not vendored in `charts/`, a UI.
+not vendored in `charts/`, deploying into contexts.
 
 ## Develop
 
@@ -50,7 +50,22 @@ curl -H "Authorization: Bearer $SHIRIMIRI_TOKEN" localhost:8080/v1/installs \
 
 The token is mandatory; the server refuses to start without it. The cluster comes
 from the mounted kubeconfig, or from the in-cluster service account when none is
-set. `/data/cache` holds the chart cache and can be deleted at any time.
+set.
+
+## UI and contexts
+
+Open `http://localhost:8080/`. The first visit asks you to create the first account (username and password, 10 characters minimum). After that, sign in with it.
+
+A **context** is a logical isolation boundary, such as `development`, `quality` or `production`. Each has a unique name (letters, digits and dashes, not case sensitive), a description, a color and labels. A `default` context exists from the start and cannot be deleted. Switch context from the menu in the header, like switching realms in Keycloak. Deploying into contexts is not part of this feature yet.
+
+Contexts, users and sessions live in PostgreSQL (migrations run at startup). Contexts are cached in Valkey; the cache lifetime is editable under **Settings** (default 5 minutes, or `SHIRIMIRI_CACHE_TTL` such as `10m` until you save a value), and **Refresh cache** empties it. If Valkey is down the UI and API keep working from the database.
+
+| Variable | Meaning |
+| --- | --- |
+| `SHIRIMIRI_DATABASE_URL` | PostgreSQL connection string (required for `serve`) |
+| `SHIRIMIRI_VALKEY_ADDR` | Valkey `host:port` (required for `serve`; the server still runs if it is unreachable) |
+| `SHIRIMIRI_VALKEY_PASSWORD` | Valkey password, if any |
+| `SHIRIMIRI_CACHE_TTL` | Initial cache lifetime, a Go duration (default `5m`) |
 
 ## Private sources
 
@@ -64,7 +79,7 @@ token is never sent to a different server.
 | OCI registry | `SHIRIMIRI_OCI_HOST`, `SHIRIMIRI_OCI_USERNAME`, `SHIRIMIRI_OCI_PASSWORD` |
 | S3 | the usual `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (or `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY`) |
 
-Fetched private content is stored in the cache like any other, so protect the cache directory (`/data` in Docker).
+Fetched private content is stored in the cache like any other, so protect Valkey like any store of secrets.
 
 `render` assumes Kubernetes 1.31 unless you pass `--kube-version`; `install` asks the cluster.
 
