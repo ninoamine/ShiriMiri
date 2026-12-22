@@ -1,0 +1,8 @@
+{{define "content"}}<h1>Settings</h1>
+<div class="card"><h2>Cache</h2>
+<p class="status">Valkey: {{if .CacheUp}}connected{{else}}not reachable. ShiriMiri keeps working and reads from the database.{{end}}</p>
+<form method="post" action="/settings/general"><label for="t">Cache lifetime (seconds)</label>
+<input id="t" name="ttl" type="number" min="5" max="2592000" value="{{ttlSeconds .TTL}}" required>
+<p class="hint">How long contexts stay cached before they are read again. Between 5 seconds and 30 days.</p>
+<p><button>Save</button></p></form>
+<form method="post" action="/cache/refresh"><input type="hidden" name="next" value="/settings/general"><button class="ghost">Refresh cache now</button></form></div>{{end}}

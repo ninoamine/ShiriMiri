@@ -1,0 +1,9 @@
+{{define "content"}}<img class="logo" src="/static/logo.svg" alt="ShiriMiri mage">
+<h1 style="text-align:center">Welcome to ShiriMiri</h1>
+<form method="post" action="/setup" class="card">
+<p class="hint">Create the first account. It is the only account until more are added.</p>
+<label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" value="{{index .Form "username"}}" required autofocus>
+<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="new-password" minlength="10" required>
+<p class="hint">At least 10 characters.</p>
+<label for="c">Confirm password</label><input id="c" name="confirm" type="password" autocomplete="new-password" required>
+<p><button>Create account</button></p></form>{{end}}

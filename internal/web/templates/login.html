@@ -1,0 +1,6 @@
+{{define "content"}}<img class="logo" src="/static/logo.svg" alt="ShiriMiri mage">
+<h1 style="text-align:center">Sign in to ShiriMiri</h1>
+<form method="post" action="/login" class="card">
+<label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" value="{{index .Form "username"}}" required autofocus>
+<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+<p><button>Sign in</button></p></form>{{end}}

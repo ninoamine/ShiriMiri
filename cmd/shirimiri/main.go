@@ -1,17 +1,22 @@
-// Command shirimiri installs Helm charts from Git, S3 or OCI with a local cache.
+// Command shirimiri installs Helm charts from Git, S3 or OCI with a Valkey cache.
 package main
 
 import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/ninoamine/shirimiri/internal/contexts"
 	"github.com/ninoamine/shirimiri/internal/engine"
+	"github.com/ninoamine/shirimiri/internal/kv"
 	"github.com/ninoamine/shirimiri/internal/server"
+	"github.com/ninoamine/shirimiri/internal/store"
+	"github.com/ninoamine/shirimiri/internal/web"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"strings"
+	"time"
 
 	"github.com/ninoamine/shirimiri/internal/cache"
 )
@@ -46,16 +51,21 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	c, err := cache.Default()
-	if err != nil {
-		return err
+	valkey := kv.New(os.Getenv("SHIRIMIRI_VALKEY_ADDR"), os.Getenv("SHIRIMIRI_VALKEY_PASSWORD"))
+	c := cache.New(nil)
+	if os.Getenv("SHIRIMIRI_VALKEY_ADDR") != "" {
+		c.KV = valkey
 	}
+	defer c.Close()
 	cmd := os.Args[1]
 	if cmd == "serve" {
-		return serve(c)
+		return serve(c, valkey)
 	}
 	if cmd == "cache" {
 		if len(os.Args) == 3 && os.Args[2] == "clear" {
+			if c.KV == nil {
+				return fmt.Errorf("SHIRIMIRI_VALKEY_ADDR is not set: there is no cache to clear")
+			}
 			return c.Clear()
 		}
 		return fmt.Errorf("usage: shirimiri cache clear")
@@ -116,7 +126,7 @@ func run() error {
 	return nil
 }
 
-func serve(c *cache.Cache) error {
+func serve(c *cache.Cache, valkey *kv.Valkey) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "listen address")
 	kubeconfig := fs.String("kubeconfig", os.Getenv("KUBECONFIG"), "kubeconfig path (empty: in-cluster)")
@@ -126,8 +136,30 @@ func serve(c *cache.Cache) error {
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		return err
 	}
-	if d := os.Getenv("SHIRIMIRI_DATA"); d != "" {
-		c.Root = d + "/cache"
+	dbURL := os.Getenv("SHIRIMIRI_DATABASE_URL")
+	if dbURL == "" {
+		return fmt.Errorf("SHIRIMIRI_DATABASE_URL is required (a PostgreSQL connection string)")
+	}
+	if os.Getenv("SHIRIMIRI_VALKEY_ADDR") == "" {
+		return fmt.Errorf("SHIRIMIRI_VALKEY_ADDR is required (host:port of Valkey); the server still runs when Valkey is down")
+	}
+	var envTTL time.Duration
+	if v := os.Getenv("SHIRIMIRI_CACHE_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return fmt.Errorf("SHIRIMIRI_CACHE_TTL: %w", err)
+		}
+		envTTL = d
+	}
+	db, err := store.Open(context.Background(), dbURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	cs := contexts.New(db, valkey)
+	cs.Logf = log.Printf
+	if err := cs.LoadSettings(context.Background(), envTTL); err != nil {
+		return err
 	}
 	e := &engine.Engine{Cache: c, Kubeconfig: *kubeconfig, KubeCtx: *kctx, S3Endpoint: *s3ep, S3Insecure: *s3insecure,
 		Logf: func(f string, a ...any) { log.Printf(f, a...) }}
@@ -135,8 +167,13 @@ func serve(c *cache.Cache) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("listening on %s, cache at %s", *addr, c.Root)
-	return http.ListenAndServe(*addr, h)
+	ui := web.New(db, cs).Handler()
+	top := http.NewServeMux()
+	top.Handle("/v1/", h)
+	top.Handle("/healthz", h)
+	top.Handle("/", ui)
+	log.Printf("listening on %s (UI at /, API at /v1)", *addr)
+	return (&http.Server{Addr: *addr, Handler: top, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
 }
 
 func uninstall(ctx context.Context, c *cache.Cache) error {

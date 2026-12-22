@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/ninoamine/shirimiri/internal/cache"
+	"github.com/ninoamine/shirimiri/internal/kv"
 	"github.com/ninoamine/shirimiri/internal/render"
 )
 
@@ -52,7 +53,7 @@ func TestHTTPChartIsCached(t *testing.T) {
 		_, _ = w.Write(data)
 	}))
 	defer srv.Close()
-	o := Options{Cache: &cache.Cache{Root: t.TempDir()}}
+	o := Options{Cache: &cache.Cache{KV: kv.NewMemory(), Work: t.TempDir()}}
 	for i := 0; i < 3; i++ {
 		p, err := Resolve(context.Background(), srv.URL+"/demo-0.1.0.tgz", o)
 		if err != nil {
@@ -88,7 +89,7 @@ func TestGitChartAndSeparateValues(t *testing.T) {
 	if _, err := w.Commit("init", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@t"}}); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Cache: &cache.Cache{Root: t.TempDir()}}
+	o := Options{Cache: &cache.Cache{KV: kv.NewMemory(), Work: t.TempDir()}}
 	ctx := context.Background()
 	chart, err := Resolve(ctx, "git+file://"+repo+"?path=charts/demo", o)
 	if err != nil {

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ShiriMiri">
+  <rect width="64" height="64" rx="14" fill="#101526"/>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M32 8l4.6 19.4L56 32l-19.4 4.6L32 56l-4.6-19.4L8 32l19.4-4.6z" fill="#8b5cf6" fill-opacity=".22" stroke="#8b5cf6" stroke-width="2.6"/>
+    <path d="M44 20l6-6M20 20l-6-6M44 44l6 6M20 44l-6 6" stroke="#8b5cf6" stroke-width="2"/>
+    <path d="M32 23.5l8.5 8.5-8.5 8.5-8.5-8.5z" stroke="#22d3ee" stroke-width="2.2"/>
+  </g>
+  <circle cx="32" cy="32" r="3" fill="#22d3ee"/>
+</svg>
