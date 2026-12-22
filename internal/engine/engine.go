@@ -32,6 +32,8 @@ type Result struct {
 	Status   string   `json:"status"` // rendered | applied | unchanged
 	Hash     string   `json:"hash"`
 	Applied  []string `json:"applied,omitempty"`
+	Pruned   []string `json:"pruned,omitempty"`   // objects removed because the chart no longer renders them
+	Skipped  []string `json:"skipped,omitempty"`  // namespaces/CRDs that are never deleted
 	Manifest string   `json:"manifest,omitempty"` // only when RenderOnly
 }
 
@@ -85,11 +87,11 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 		return &Result{Status: "rendered", Hash: hash, Manifest: manifest}, nil
 	}
 	if !r.Force {
-		same, err := apply.Unchanged(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release, hash)
+		st, err := apply.LoadState(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release)
 		if err != nil {
 			return nil, err
 		}
-		if same {
+		if st != nil && st.Hash == hash {
 			return &Result{Status: "unchanged", Hash: hash}, nil
 		}
 	}
@@ -102,12 +104,70 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	done, err := apply.Apply(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release, objs)
+	prev, err := apply.LoadState(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release)
 	if err != nil {
-		return &Result{Status: "failed", Hash: hash, Applied: done}, err
-	}
-	if err := apply.SaveHash(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release, hash); err != nil {
 		return nil, err
 	}
-	return &Result{Status: "applied", Hash: hash, Applied: done}, nil
+	done, err := apply.Apply(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release, objs)
+	if err != nil {
+		return &Result{Status: "failed", Hash: hash, Applied: names(done)}, err
+	}
+	res := &Result{Status: "applied", Hash: hash, Applied: names(done)}
+	// Prune only after a fully successful apply, so a failed upgrade never deletes anything.
+	if prev != nil {
+		pruned, skipped, err := apply.Delete(ctx, e.Kubeconfig, e.KubeCtx, apply.Stale(prev.Inventory, done))
+		res.Pruned, res.Skipped = names(pruned), names(skipped)
+		if err != nil {
+			return res, fmt.Errorf("prune: %w", err)
+		}
+	}
+	if err := apply.SaveState(ctx, e.Kubeconfig, e.KubeCtx, r.Namespace, r.Release, apply.State{Hash: hash, Inventory: done}); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// Uninstall removes every object a release applied, then its state.
+// With dryRun it only reports what would be deleted. Namespaces and CRDs are
+// never deleted. A release shirimiri does not know is an error, not a no-op.
+func (e *Engine) Uninstall(ctx context.Context, release, namespace string, dryRun bool) (*Result, error) {
+	if namespace == "" {
+		namespace = "default"
+	}
+	st, err := apply.LoadState(ctx, e.Kubeconfig, e.KubeCtx, namespace, release)
+	if err != nil {
+		return nil, err
+	}
+	if st == nil {
+		return nil, fmt.Errorf("release %q not found in namespace %q", release, namespace)
+	}
+	if dryRun {
+		res := &Result{Status: "dry-run"}
+		for _, r := range st.Inventory {
+			if r.Protected() {
+				res.Skipped = append(res.Skipped, r.String())
+			} else {
+				res.Pruned = append(res.Pruned, r.String())
+			}
+		}
+		return res, nil
+	}
+	deleted, skipped, err := apply.Delete(ctx, e.Kubeconfig, e.KubeCtx, st.Inventory)
+	res := &Result{Status: "uninstalled", Pruned: names(deleted), Skipped: names(skipped)}
+	if err != nil {
+		res.Status = "failed"
+		return res, err // keep the state so uninstall can be retried
+	}
+	if err := apply.DeleteState(ctx, e.Kubeconfig, e.KubeCtx, namespace, release); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+func names(refs []apply.Ref) []string {
+	var out []string
+	for _, r := range refs {
+		out = append(out, r.String())
+	}
+	return out
 }

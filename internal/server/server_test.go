@@ -38,6 +38,11 @@ func TestAuthAndRender(t *testing.T) {
 	if c := do("s3cret", `{"nope":1}`).Code; c != 400 {
 		t.Fatalf("unknown field: %d", c)
 	}
+	del := httptest.NewRecorder()
+	h.ServeHTTP(del, httptest.NewRequest("DELETE", "/v1/installs/web", nil))
+	if del.Code != http.StatusUnauthorized {
+		t.Fatalf("DELETE without token: %d", del.Code)
+	}
 	hz := httptest.NewRecorder()
 	h.ServeHTTP(hz, httptest.NewRequest("GET", "/healthz", nil))
 	if hz.Code != 200 {
