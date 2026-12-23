@@ -1,2 +1,73 @@
+# Build output
 bin/
+dist/
 *.test
+*.out
+coverage.*
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.csr
+id_rsa*
+id_ed25519*
+*.gpg
+secrets/
+secret.*
+secrets.*
+*.secret
+*.secrets
+credentials*
+.htpasswd
+.netrc
+.npmrc
+.pypirc
+service-account*.json
+*-credentials.json
+.aws/
+.gcloud/
+.azure/
+terraform.tfstate*
+*.tfvars
+!*.tfvars.example
+
+# Kubernetes / Helm
+kubeconfig*
+*.kubeconfig
+.kube/
+**/secrets.yaml
+**/secrets.yml
+**/*-secret.yaml
+**/*-secrets.yaml
+repositories.yaml
+registry-config.json
+.docker/config.json
+.dockercfg
+
+# Local data and logs
+*.log
+*.dump
+*.rdb
+*.sqlite
+*.sqlite3
+*.db
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local overrides
+*.local
+.claude/settings.local.json
