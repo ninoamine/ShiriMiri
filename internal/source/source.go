@@ -13,7 +13,6 @@ package source
 import (
 	"context"
 	"fmt"
-	"github.com/Masterminds/semver/v3"
 	"io"
 	"net/http"
 	"net/url"
@@ -48,8 +47,6 @@ type Auth struct {
 	OCIHost   string // registry host the credentials apply to
 	OCIUser   string
 	OCIPass   string
-	S3Access  string // static S3 credentials; when empty the usual AWS_*/MINIO_* env chain is used
-	S3Secret  string
 }
 
 // AuthFromEnv reads SHIRIMIRI_GIT_HOST, SHIRIMIRI_GIT_TOKEN, SHIRIMIRI_GIT_SSH_KEY,
@@ -146,16 +143,7 @@ func resolveOCI(ctx context.Context, ref string, o Options) (string, error) {
 				return fmt.Errorf("oci login %s: %w", host, err)
 			}
 		}
-		pull := r
-		if tag == "" { // like `helm install oci://...` without --version: the newest release
-			latest, err := latestTag(rc, r)
-			if err != nil {
-				return err
-			}
-			o.logf("oci %s: no tag given, using %s", r, latest)
-			pull = r + ":" + latest
-		}
-		res, err := rc.Pull(pull, registry.PullOptWithChart(true))
+		res, err := rc.Pull(r, registry.PullOptWithChart(true))
 		if err != nil {
 			return fmt.Errorf("oci pull %s: %w", r, err)
 		}
@@ -231,9 +219,6 @@ func resolveS3(ctx context.Context, ref string, o Options) (string, error) {
 		creds := credentials.NewChainCredentials([]credentials.Provider{
 			&credentials.EnvAWS{}, &credentials.EnvMinio{}, &credentials.IAM{},
 		})
-		if o.Auth.S3Access != "" {
-			creds = credentials.NewStaticV4(o.Auth.S3Access, o.Auth.S3Secret, "")
-		}
 		c, err := minio.New(endpoint, &minio.Options{Creds: creds, Secure: !o.S3Insecure, Region: o.S3Region})
 		if err != nil {
 			return err
@@ -292,33 +277,4 @@ func gitAuth(u *url.URL, a Auth) (transport.AuthMethod, error) {
 		return &githttp.BasicAuth{Username: "x-access-token", Password: a.GitToken}, nil
 	}
 	return nil, nil
-}
-
-// latestTag returns the highest semantic version among the repository's tags
-// (pre-releases only when there is no stable one), as Helm does.
-func latestTag(rc *registry.Client, repo string) (string, error) {
-	tags, err := rc.Tags(repo)
-	if err != nil {
-		return "", fmt.Errorf("list tags of %s: %w", repo, err)
-	}
-	return pickTag(repo, tags)
-}
-
-func pickTag(repo string, tags []string) (string, error) {
-	var best *semver.Version
-	var bestTag string
-	for _, t := range tags {
-		v, err := semver.NewVersion(strings.ReplaceAll(t, "_", "+")) // OCI tags cannot hold '+'
-		if err != nil {
-			continue
-		}
-		if best == nil || (best.Prerelease() != "" && v.Prerelease() == "") ||
-			((best.Prerelease() == "") == (v.Prerelease() == "") && v.GreaterThan(best)) {
-			best, bestTag = v, t
-		}
-	}
-	if best == nil {
-		return "", fmt.Errorf("%s has no semantic-version tag; add one, e.g. %s:1.2.3", repo, repo)
-	}
-	return bestTag, nil
 }

@@ -3,184 +3,212 @@ package paas
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"k8s.io/client-go/rest"
+
 	"github.com/ninoamine/shirimiri/internal/credbox"
-	"github.com/ninoamine/shirimiri/internal/engine"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
 
-type fakeInstaller struct {
-	reqs      []engine.Request
-	uninstall []string
-	err       error
-}
+const kubeconfig = `apiVersion: v1
+kind: Config
+current-context: docker-desktop
+clusters:
+- name: docker-desktop
+  cluster:
+    server: https://127.0.0.1:6443
+users:
+- name: docker-desktop
+  user:
+    token: sup3r-s3cret-token
+contexts:
+- name: docker-desktop
+  context: {cluster: docker-desktop, user: docker-desktop}
+`
 
-func (f *fakeInstaller) Install(_ context.Context, r engine.Request) (*engine.Result, error) {
-	f.reqs = append(f.reqs, r)
-	return &engine.Result{Status: "applied"}, f.err
-}
-func (f *fakeInstaller) Uninstall(_ context.Context, rel, ns string, _ bool) (*engine.Result, error) {
-	f.uninstall = append(f.uninstall, ns+"/"+rel)
-	return &engine.Result{}, f.err
-}
-
-func newSvc(t *testing.T, withKey bool) (*Service, *store.Memory, *fakeInstaller) {
+func newSvc(withKey bool) (*Service, *store.Memory, *[]string) {
 	db := store.NewMemory()
 	var box *credbox.Box
 	if withKey {
 		box, _ = credbox.New("a-long-enough-passphrase")
 	}
-	f := &fakeInstaller{}
-	s := New(db, box, f)
-	s.Sync = true
-	s.Check = func(context.Context, string, string, string, string, bool) error { return nil }
-	return s, db, f
+	var hosts []string
+	s := New(db, box)
+	s.Check = func(_ context.Context, c *rest.Config) (string, error) {
+		hosts = append(hosts, c.Host+"|"+c.BearerToken)
+		return "Kubernetes v1.36.1", nil
+	}
+	return s, db, &hosts
 }
 
-func TestConnectEncryptsSecretAndChecks(t *testing.T) {
-	s, db, _ := newSvc(t, true)
-	var got string
-	s.Check = func(_ context.Context, ep, _, ak, sk string, _ bool) error {
-		got = ep + "|" + ak + "|" + sk
-		return nil
-	}
-	err := s.Create(context.Background(), Input{Context: "dev", Name: "Store", Mode: Connect,
-		Endpoint: "http://garage.local:3900/", Access: "GK1", Secret: "s3cr3t"})
+func TestKubeconfigIsEncryptedAndChecked(t *testing.T) {
+	s, db, hosts := newSvc(true)
+	ctx := context.Background()
+	err := s.Create(ctx, Input{Context: "dev", Name: "Staging", Method: MethodKubeconfig, Kubeconfig: kubeconfig})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "http://garage.local:3900|GK1|s3cr3t" {
-		t.Fatalf("check got %q", got)
+	if (*hosts)[0] != "https://127.0.0.1:6443|sup3r-s3cret-token" {
+		t.Fatalf("checked %v", *hosts)
 	}
-	p, _ := db.GetPaas(context.Background(), "dev", "store")
-	if p.Status != StatusConnected || bytes.Contains(p.Secret, []byte("s3cr3t")) || len(p.Secret) == 0 {
-		t.Fatalf("bad row: %+v", p)
+	p, _ := db.GetPaas(ctx, "dev", "staging")
+	if p.Status != StatusConnected || p.Message != "Kubernetes v1.36.1" || p.Type != TypeKubernetes {
+		t.Fatalf("%+v", p)
+	}
+	if bytes.Contains(p.Secret, []byte("sup3r")) {
+		t.Fatal("token stored in clear")
 	}
 	for _, v := range p.Config {
-		if strings.Contains(v, "s3cr3t") {
+		if strings.Contains(v, "sup3r") {
 			t.Fatal("secret leaked into config")
 		}
 	}
+	cfg, err := s.Config(ctx, "dev", "staging")
+	if err != nil || cfg.BearerToken != "sup3r-s3cret-token" {
+		t.Fatalf("config roundtrip: %v %v", cfg, err)
+	}
 }
 
-func TestConnectUnreachableIsKeptWithStatus(t *testing.T) {
-	s, db, _ := newSvc(t, true)
-	s.Check = func(context.Context, string, string, string, string, bool) error {
-		return errors.New("dial tcp: refused")
+func TestSeveralClustersPerContext(t *testing.T) {
+	s, db, _ := newSvc(true)
+	ctx := context.Background()
+	for _, n := range []string{"staging", "prod"} {
+		if err := s.Create(ctx, Input{Context: "dev", Name: n, Method: MethodToken, Server: "https://k8s.example.com:6443", Token: "t"}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := s.Create(context.Background(), Input{Context: "dev", Name: "x", Mode: Connect, Endpoint: "https://s3.example.com", Access: "a", Secret: "b"}); err != nil {
+	if l, _ := db.ListPaas(ctx, "dev"); len(l) != 2 {
+		t.Fatalf("%d clusters", len(l))
+	}
+	if err := s.Create(ctx, Input{Context: "dev", Name: "PROD", Method: MethodToken, Server: "https://k8s.example.com:6443", Token: "t"}); !errors.Is(err, store.ErrExists) {
+		t.Fatalf("duplicate: %v", err)
+	}
+}
+
+func TestServerOverrideForDockerDesktop(t *testing.T) {
+	s, _, hosts := newSvc(true)
+	err := s.Create(context.Background(), Input{Context: "dev", Name: "local", Method: MethodKubeconfig, Kubeconfig: kubeconfig,
+		Server: "https://kubernetes.docker.internal:6443/"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	p, _ := db.GetPaas(context.Background(), "dev", "x")
-	if p.Status != StatusUnreachable || !strings.Contains(p.Message, "refused") {
+	if (*hosts)[0] != "https://kubernetes.docker.internal:6443|sup3r-s3cret-token" {
+		t.Fatalf("checked %v", *hosts)
+	}
+}
+
+func TestLoopbackFailureExplainsWhatToDo(t *testing.T) {
+	s, db, _ := newSvc(true)
+	s.Check = func(context.Context, *rest.Config) (string, error) {
+		return "", errors.New("dial tcp 127.0.0.1:6443: connection refused")
+	}
+	if err := s.Create(context.Background(), Input{Context: "dev", Name: "local", Method: MethodKubeconfig, Kubeconfig: kubeconfig}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := db.GetPaas(context.Background(), "dev", "local")
+	if p.Status != StatusUnreachable || !strings.Contains(p.Message, "kubernetes.docker.internal") || !strings.Contains(p.Message, "connection refused") {
 		t.Fatalf("%+v", p)
 	}
 }
 
+func TestUnsafeOrBadInputIsRefused(t *testing.T) {
+	s, _, _ := newSvc(true)
+	with := func(old, new string) string { return strings.Replace(kubeconfig, old, new, 1) }
+	bad := map[string]Input{
+		"bad name":     {Context: "dev", Name: "Bad_Name", Method: MethodToken, Server: "https://x", Token: "t"},
+		"no method":    {Context: "dev", Name: "ok"},
+		"not yaml":     {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: "hello"},
+		"exec plugin":  {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: with("token: sup3r-s3cret-token", "exec: {apiVersion: client.authentication.k8s.io/v1, command: aws}")},
+		"file ref":     {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: with("server: https://127.0.0.1:6443", "server: https://127.0.0.1:6443\n    certificate-authority: /etc/ca.pem")},
+		"token file":   {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: with("token: sup3r-s3cret-token", "tokenFile: /var/run/token")},
+		"insecure":     {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: with("server: https://127.0.0.1:6443", "server: https://127.0.0.1:6443\n    insecure-skip-tls-verify: true")},
+		"unknown ctx":  {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: kubeconfig, KubeCtx: "nope"},
+		"http server":  {Context: "dev", Name: "ok", Method: MethodToken, Server: "http://k8s:8080", Token: "t"},
+		"creds in url": {Context: "dev", Name: "ok", Method: MethodToken, Server: "https://u:p@k8s", Token: "t"},
+		"no token":     {Context: "dev", Name: "ok", Method: MethodToken, Server: "https://k8s"},
+		"other type":   {Context: "dev", Name: "ok", Type: "s3", Method: MethodToken, Server: "https://k8s", Token: "t"},
+		"bad override": {Context: "dev", Name: "ok", Method: MethodKubeconfig, Kubeconfig: kubeconfig, Server: "ftp://x"},
+	}
+	for name, in := range bad {
+		if err := s.Create(context.Background(), in); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestCredentialsNeedKey(t *testing.T) {
-	s, _, _ := newSvc(t, false)
-	err := s.Create(context.Background(), Input{Context: "dev", Name: "x", Mode: Connect, Endpoint: "https://s3.example.com", Access: "a", Secret: "b"})
+	s, _, _ := newSvc(false)
+	err := s.Create(context.Background(), Input{Context: "dev", Name: "x", Method: MethodToken, Server: "https://k8s", Token: "t"})
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "SHIRIMIRI_SECRET_KEY") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestValidation(t *testing.T) {
-	s, _, _ := newSvc(t, true)
-	bad := []Input{
-		{Context: "dev", Name: "Bad_Name", Mode: Connect},
-		{Context: "dev", Name: "ok", Mode: "weird"},
-		{Context: "dev", Name: "ok", Mode: Connect, Endpoint: "ftp://x", Access: "a", Secret: "b"},
-		{Context: "dev", Name: "ok", Mode: Connect, Endpoint: "https://u:p@x", Access: "a", Secret: "b"},
-		{Context: "dev", Name: "ok", Mode: Connect, Endpoint: "https://x", Secret: "b"},
-		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "git+https://x"},
-		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c", CredUser: "u"},
-		{Context: "bad-", Name: "ok", Mode: Install, SourceKind: "git", SourceURL: "git+https://x/y.git"},
-	}
-	for i, in := range bad {
-		if err := s.Create(context.Background(), in); !errors.Is(err, ErrInvalid) {
-			t.Errorf("case %d: got %v", i, err)
-		}
-	}
-}
-
-func TestInstallAndDelete(t *testing.T) {
-	s, db, f := newSvc(t, true)
+func TestUpdateKeepsBlankSecretsAndDeleteForgets(t *testing.T) {
+	s, db, hosts := newSvc(true)
 	ctx := context.Background()
-	in := Input{Context: "Dev", Name: "garage", Mode: Install, SourceKind: "git", SourceURL: DefaultGarageChart, CredSecret: "tok"}
-	if err := s.Create(ctx, in); err != nil {
+	if err := s.Create(ctx, Input{Context: "dev", Name: "c", Method: MethodToken, Server: "https://a.example.com", Token: "tok1", CA: "PEM1"}); err != nil {
 		t.Fatal(err)
 	}
-	r := f.reqs[0]
-	if r.Namespace != "shirimiri-dev" || r.Release != "garage-garage" || !r.CreateNamespace || r.Auth == nil ||
-		r.Auth.GitToken != "tok" || r.Auth.GitHost != "git.deuxfleurs.fr" {
-		t.Fatalf("request: %+v auth=%+v", r, r.Auth)
-	}
-	if p, _ := db.GetPaas(ctx, "dev", "garage"); p.Status != StatusInstalled {
-		t.Fatalf("status %s", p.Status)
-	}
-	if err := s.Create(ctx, in); !errors.Is(err, store.ErrExists) {
-		t.Fatalf("duplicate: %v", err)
-	}
-	// Edit keeps the stored token when the field is blank, and reinstalls.
-	in.CredSecret = ""
-	in.SourceURL += "&x=1"
-	if err := s.Update(ctx, in); err != nil {
+	if err := s.Update(ctx, Input{Context: "dev", Name: "c", Server: "https://b.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.reqs[1]; r.Auth.GitToken != "tok" || !r.Force {
-		t.Fatalf("update request: %+v", r)
+	if got := (*hosts)[1]; got != "https://b.example.com|tok1" {
+		t.Fatalf("update checked %q", got)
 	}
-	if err := s.Delete(ctx, "dev", "garage", false); err != nil {
+	if cfg, _ := s.Config(ctx, "dev", "c"); string(cfg.CAData) != "PEM1" {
+		t.Fatal("blank CA must keep the stored one")
+	}
+	if err := s.Delete(ctx, "dev", "c"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.uninstall) != 1 || f.uninstall[0] != "shirimiri-dev/garage-garage" {
-		t.Fatalf("uninstall %v", f.uninstall)
-	}
-	if _, err := db.GetPaas(ctx, "dev", "garage"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := db.GetPaas(ctx, "dev", "c"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("row should be gone")
 	}
 }
 
-func TestInstallFailureAndFailedUninstallKeepRow(t *testing.T) {
-	s, db, f := newSvc(t, true)
-	ctx := context.Background()
-	f.err = errors.New("boom")
-	if err := s.Create(ctx, Input{Context: "dev", Name: "g", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c:1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := db.GetPaas(ctx, "dev", "g"); p.Status != StatusFailed || p.Message != "boom" {
-		t.Fatalf("%+v", p)
-	}
-	if err := s.Delete(ctx, "dev", "g", false); err == nil {
-		t.Fatal("failed uninstall must be reported")
-	}
-	if _, err := db.GetPaas(ctx, "dev", "g"); err != nil {
-		t.Fatal("row must stay so the delete can be retried")
-	}
-	if err := s.Delete(ctx, "dev", "g", true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.GetPaas(ctx, "dev", "g"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatal("forced delete must remove the row")
-	}
-	f.err = nil
-	if err := s.Create(ctx, Input{Context: "dev", Name: "g", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c:1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Delete(ctx, "dev", "g", false); err != nil {
-		t.Fatal(err)
+func TestIsLoopback(t *testing.T) {
+	for u, want := range map[string]bool{"https://127.0.0.1:6443": true, "https://localhost:6443": true, "https://[::1]:6443": true,
+		"https://kubernetes.docker.internal:6443": false, "https://10.0.0.5": false} {
+		if IsLoopback(u) != want {
+			t.Errorf("%s: want %v", u, want)
+		}
 	}
 }
 
-func TestNamespace(t *testing.T) {
-	if _, err := Namespace(strings.Repeat("a", 60)); err == nil {
-		t.Fatal("too long")
+func TestCheckKubeAgainstAPIServer(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer good" {
+			http.Error(w, `{"kind":"Status","code":401,"message":"Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"major":"1","minor":"36","gitVersion":"v1.36.1"}`))
+	}))
+	defer srv.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	db := store.NewMemory()
+	box, _ := credbox.New("a-long-enough-passphrase")
+	s := New(db, box) // the real checker
+	ctx := context.Background()
+	if err := s.Create(ctx, Input{Context: "dev", Name: "ok", Method: MethodToken, Server: srv.URL, Token: "good", CA: ca}); err != nil {
+		t.Fatal(err)
 	}
-	if ns, err := Namespace("Prod"); err != nil || ns != "shirimiri-prod" {
-		t.Fatalf("%q %v", ns, err)
+	if p, _ := db.GetPaas(ctx, "dev", "ok"); p.Status != StatusConnected || p.Message != "Kubernetes v1.36.1" {
+		t.Fatalf("%+v", p)
+	}
+	_ = s.Create(ctx, Input{Context: "dev", Name: "badtok", Method: MethodToken, Server: srv.URL, Token: "bad", CA: ca})
+	if p, _ := db.GetPaas(ctx, "dev", "badtok"); p.Status != StatusUnreachable {
+		t.Fatalf("bad token: %+v", p)
+	}
+	_ = s.Create(ctx, Input{Context: "dev", Name: "noca", Method: MethodToken, Server: srv.URL, Token: "good"})
+	if p, _ := db.GetPaas(ctx, "dev", "noca"); p.Status != StatusUnreachable || !strings.Contains(p.Message, "certificate") {
+		t.Fatalf("untrusted cert must fail with an explanation: %+v", p)
 	}
 }

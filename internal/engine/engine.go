@@ -25,12 +25,6 @@ type Request struct {
 	CreateNamespace bool     `json:"createNamespace,omitempty"` // opt-in: create the namespace if missing
 	KubeVersion     string   `json:"kubeVersion,omitempty"`     // render-only override, e.g. 1.31.0
 	RenderOnly      bool     `json:"renderOnly,omitempty"`
-
-	// Set by in-process callers only (never from the API): per-request source
-	// credentials and S3 endpoint, replacing the environment-based ones.
-	Auth       *source.Auth `json:"-"`
-	S3Endpoint string       `json:"-"`
-	S3Insecure bool         `json:"-"`
 }
 
 // Result describes what happened.
@@ -63,12 +57,6 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 	}
 	so := source.Options{Cache: e.Cache, Version: r.Version, Refresh: r.Refresh,
 		S3Endpoint: e.S3Endpoint, S3Insecure: e.S3Insecure, Auth: source.AuthFromEnv(), Logf: e.Logf}
-	if r.Auth != nil {
-		so.Auth = *r.Auth
-	}
-	if r.S3Endpoint != "" {
-		so.S3Endpoint, so.S3Insecure = r.S3Endpoint, r.S3Insecure
-	}
 	chartPath, err := source.Resolve(ctx, r.Chart, so)
 	if err != nil {
 		return nil, err

@@ -66,21 +66,20 @@ Contexts, users and sessions live in PostgreSQL (migrations run at startup). Con
 | `SHIRIMIRI_VALKEY_ADDR` | Valkey `host:port` (required for `serve`; the server still runs if it is unreachable) |
 | `SHIRIMIRI_VALKEY_PASSWORD` | Valkey password, if any |
 | `SHIRIMIRI_CACHE_TTL` | Initial cache lifetime, a Go duration (default `5m`) |
-| `SHIRIMIRI_KUBE_SERVER` | Optional replacement for the API server URL in the kubeconfig (TLS is still verified against the new host name) |
 | `SHIRIMIRI_SECRET_KEY` | Passphrase (16+ characters) that encrypts stored PaaS credentials (AES-256-GCM). Without it, credentials cannot be saved |
 
 ## PaaS
 
-Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog; S3 is the only type so far, with two ways to add it:
+Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog. Kubernetes is the first type, and it is connect-only: ShiriMiri never creates a cluster. A context can have several clusters (staging, production…).
 
-- **Connect to an existing S3:** endpoint URL, region, access key and secret key. Works with AWS S3 and compatible services (MinIO, Dell ECS, Garage…). The connection is tested on save (a bucket listing); the PaaS is kept with the status `connected` or `unreachable`.
-- **Install in Kubernetes (Garage):** a chart source from OCI, git or S3 with optional credentials, prefilled with the official Garage chart. It is installed into namespace `shirimiri-<context>` (created if missing) as release `garage-<name>`, in the background, with status `installing`, `installed` or `failed`. Setting up Garage's layout, keys and buckets is not automated yet.
+Two ways to connect:
 
-Garage's chart is published both in git and as an OCI artifact. The default is the git source pinned to a tag: `git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage`. The OCI one, `oci://git.deuxfleurs.fr/deuxfleurs/charts/garage`, also works; without a `:tag` the newest semantic version is used, as `helm install oci://...` does.
+- **A kubeconfig**, pasted as text. Certificates must be inlined: `kubectl config view --raw --minify --flatten`. Kubeconfigs that read local files, run helper programs (`exec`, cloud login plugins) or disable certificate checks are refused.
+- **An API URL and a token** (a service account token, e.g. `kubectl create token <account> -n <namespace> --duration=8760h`), plus the cluster CA certificate unless it is publicly trusted.
 
-**Docker Compose with Docker Desktop's Kubernetes:** its kubeconfig names the API server `https://127.0.0.1:6443`, which inside the container is the container itself. Set `SHIRIMIRI_KUBE_SERVER=https://kubernetes.docker.internal:6443` (its certificate is valid for that name; TLS stays verified). Also set `SHIRIMIRI_SECRET_KEY` before saving credentials.
+The connection is tested when you save (the API server's version is read) and shown as `connected` or `unreachable` with the reason. Credentials are encrypted in PostgreSQL (`SHIRIMIRI_SECRET_KEY`), never shown again, and a blank field keeps the stored one when editing. Deleting a PaaS only forgets the connection. A context that still has PaaS cannot be deleted.
 
-Secrets are encrypted in PostgreSQL and never shown again; leave a secret field empty when editing to keep it. Deleting an installed PaaS uninstalls its release first. A context that still has PaaS cannot be deleted.
+**Docker Desktop's Kubernetes with Docker Compose:** its kubeconfig says `https://127.0.0.1:6443`, which inside the app's container is the container itself. Put `https://kubernetes.docker.internal:6443` in **API server address** (the certificate is valid for that name, so verification stays on).
 
 ## Private sources
 

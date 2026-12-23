@@ -11,7 +11,6 @@ import (
 	"io"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"os"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -24,7 +23,6 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
 	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 const fieldManager = "shirimiri"
@@ -72,13 +70,10 @@ func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release stri
 	return applyWith(ctx, cfg, namespace, release, objs)
 }
 
-// restConfig loads the kubeconfig. SHIRIMIRI_KUBE_SERVER, when set, replaces the
-// API server URL (TLS is still verified, against the new host name); this lets
-// a container reach a cluster that the kubeconfig names as 127.0.0.1.
 func restConfig(kubeconfig, kubeContext string) (*rest.Config, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = kubeconfig
-	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: kubeContext, ClusterInfo: clientcmdapi.Cluster{Server: os.Getenv("SHIRIMIRI_KUBE_SERVER")}})
+	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: kubeContext})
 	return cc.ClientConfig()
 }
 

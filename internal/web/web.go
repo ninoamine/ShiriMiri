@@ -130,7 +130,6 @@ type view struct {
 	Context   *store.Context
 	Paas      []store.Paas
 	One       *store.Paas
-	DefChart  string
 	KeyOK     bool
 	Msg, Err  string
 	CacheUp   bool

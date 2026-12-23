@@ -1,47 +1,40 @@
-{{define "head"}}{{range .Paas}}{{if eq .Status "installing"}}<meta http-equiv="refresh" content="5">{{end}}{{end}}{{end}}
 {{define "content"}}<div class="row"><h1><span class="dot" style="background:{{.Context.Color}}"></span> PaaS</h1><span class="spacer"></span>
 <button type="button" id="add-open">Add</button></div>
 <p class="hint">Platform services of the <strong>{{.Context.Name}}</strong> context.</p>
 {{if .Paas}}<div class="card"><table>
-<thead><tr><th>Name</th><th>Type</th><th>How</th><th>Status</th><th></th></tr></thead><tbody>
-{{range .Paas}}<tr><td><a href="/c/{{$.Context.Name}}/paas/{{.Name}}">{{.Name}}</a></td><td>S3</td>
-<td>{{if eq .Mode "install"}}Installed in {{.Namespace}}{{else}}{{index .Config "endpoint"}}{{end}}</td>
+<thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Status</th><th></th></tr></thead><tbody>
+{{range .Paas}}<tr><td><a href="/c/{{$.Context.Name}}/paas/{{.Name}}">{{.Name}}</a></td><td>Kubernetes</td>
+<td>{{index .Config "server"}}</td>
 <td><span class="pill {{statusClass .Status}}">{{.Status}}</span>{{if .Message}}<div class="hint">{{.Message}}</div>{{end}}</td>
 <td><a href="/c/{{$.Context.Name}}/paas/{{.Name}}">Edit</a></td></tr>{{end}}
 </tbody></table></div>
-{{else}}<div class="card empty"><p>No PaaS in this context yet.</p><p class="hint">Use <strong>Add</strong> to connect an S3 service or install one.</p></div>{{end}}
+{{else}}<div class="card empty"><p>No PaaS in this context yet.</p><p class="hint">Use <strong>Add</strong> to connect a Kubernetes cluster.</p></div>{{end}}
 
 <dialog id="add" {{if .Form}}open{{end}}><form method="post" action="/c/{{.Context.Name}}/paas" class="dlg">
 <h2>Add a PaaS</h2>
-<label for="t">Type</label><select id="t" name="type"><option>S3</option></select>
-<label for="n">Name</label><input id="n" name="name" type="text" required maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" value="{{index .Form "name"}}" placeholder="storage">
-<fieldset class="modes"><legend>How</legend>
-<label class="inline"><input type="radio" name="mode" value="connect" id="m-connect" {{if ne (index .Form "mode") "install"}}checked{{end}}> Connect to an existing S3</label>
-<label class="inline"><input type="radio" name="mode" value="install" id="m-install" {{if eq (index .Form "mode") "install"}}checked{{end}}> Install in Kubernetes (Garage)</label></fieldset>
+<label for="t">Type</label><select id="t" name="type"><option value="kubernetes">Kubernetes</option></select>
+<label for="n">Name</label><input id="n" name="name" type="text" required maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" value="{{index .Form "name"}}" placeholder="staging">
+<p class="hint">Connect an existing cluster. Several clusters can be added to one context.</p>
+<fieldset class="modes"><legend>Connect with</legend>
+<label class="inline"><input type="radio" name="method" value="kubeconfig" id="m-connect" {{if ne (index .Form "method") "token"}}checked{{end}}> A kubeconfig</label>
+<label class="inline"><input type="radio" name="method" value="token" id="m-install" {{if eq (index .Form "method") "token"}}checked{{end}}> An API URL and a token</label></fieldset>
 
 <div class="only-connect">
-<label for="ep">Endpoint URL</label><input id="ep" name="endpoint" type="text" value="{{index .Form "endpoint"}}" placeholder="https://s3.eu-west-1.amazonaws.com">
-<p class="hint">AWS S3 or any compatible service: MinIO, Dell ECS, Garage…</p>
-<label for="rg">Region</label><input id="rg" name="region" type="text" value="{{index .Form "region"}}" placeholder="us-east-1 (Garage: garage)">
-<label for="ak">Access key</label><input id="ak" name="access_key" type="text" autocomplete="off" value="{{index .Form "access_key"}}">
-<label for="sk">Secret key</label><input id="sk" name="secret_key" type="password" autocomplete="new-password">
-<label for="ad">Addressing</label><select id="ad" name="addressing"><option value="">Automatic (path style)</option><option value="path" {{if eq (index .Form "addressing") "path"}}selected{{end}}>Path style</option><option value="virtual" {{if eq (index .Form "addressing") "virtual"}}selected{{end}}>Virtual-hosted style</option></select>
-{{if not .KeyOK}}<p class="hint err">SHIRIMIRI_SECRET_KEY is not set on the server, so credentials cannot be saved.</p>{{end}}
+<label for="kc">Kubeconfig</label><textarea id="kc" name="kubeconfig" spellcheck="false" placeholder="kubectl config view --raw --minify --flatten"></textarea>
+<p class="hint">Certificates must be inlined (the command above does that). Kubeconfigs that run helper programs or read files are refused.</p>
+<label for="kx">Context <span class="hint">(optional, default: the current one)</span></label><input id="kx" name="kube_context" type="text" value="{{index .Form "kube_context"}}">
+<label for="ks">API server address <span class="hint">(optional override)</span></label><input id="ks" name="server" type="text" value="{{index .Form "server"}}" placeholder="https://kubernetes.docker.internal:6443">
+<p class="hint">Docker Desktop's kubeconfig says <code>https://127.0.0.1:6443</code>, which inside a container is the app itself. Enter <code>https://kubernetes.docker.internal:6443</code> here in that case.</p>
 </div>
 
 <div class="only-install">
-<label for="sk2">Chart source</label><select id="sk2" name="source_kind">
-<option value="git" {{if ne (index .Form "source_kind") "oci"}}{{if ne (index .Form "source_kind") "s3"}}selected{{end}}{{end}}>Git</option>
-<option value="oci" {{if eq (index .Form "source_kind") "oci"}}selected{{end}}>OCI registry</option>
-<option value="s3" {{if eq (index .Form "source_kind") "s3"}}selected{{end}}>S3</option></select>
-<label for="su">Source URL</label><input id="su" name="source_url" type="text" value="{{if index .Form "source_url"}}{{index .Form "source_url"}}{{else}}{{.DefChart}}{{end}}">
-<p class="hint">oci://host/repo/chart[:1.2.3] (no tag = newest), git+https://host/org/repo.git?ref=v1&amp;path=chart or s3://bucket/chart.tgz. Prefilled with the official Garage chart.</p>
-<label for="se">S3 endpoint <span class="hint">(S3 source only)</span></label><input id="se" name="source_endpoint" type="text" value="{{index .Form "source_endpoint"}}" placeholder="https://s3.example.com">
-<label for="cu">Source user / access key <span class="hint">(optional)</span></label><input id="cu" name="cred_user" type="text" autocomplete="off" value="{{index .Form "cred_user"}}">
-<label for="cs">Source password / token / secret key <span class="hint">(optional)</span></label><input id="cs" name="cred_secret" type="password" autocomplete="new-password">
-<p class="hint">Installed into namespace <code>shirimiri-{{.Context.Name}}</code> as release <code>garage-&lt;name&gt;</code>.{{if not .KeyOK}} Without SHIRIMIRI_SECRET_KEY set, credentials cannot be saved.{{end}}</p>
+<label for="ts">API server URL</label><input id="ts" name="server_token" type="text" value="{{index .Form "server"}}" placeholder="https://my-cluster.example.com:6443">
+<label for="tk">Token</label><input id="tk" name="token" type="password" autocomplete="new-password">
+<p class="hint">A service account token, for example from <code>kubectl create token &lt;account&gt; -n &lt;namespace&gt; --duration=8760h</code>.</p>
+<label for="ca">Cluster CA certificate <span class="hint">(PEM, optional if the certificate is publicly trusted)</span></label><textarea id="ca" name="ca" spellcheck="false">{{index .Form "ca"}}</textarea>
 </div>
-
+{{if not .KeyOK}}<p class="hint err">SHIRIMIRI_SECRET_KEY is not set on the server, so credentials cannot be saved.</p>{{end}}
+<p class="hint">The connection is tested when you save. Credentials are encrypted and never shown again.</p>
 <p class="row"><button>Add</button><button type="button" class="ghost" id="add-close">Cancel</button></p>
 </form></dialog>
 <script src="/static/paas.js" defer></script>{{end}}

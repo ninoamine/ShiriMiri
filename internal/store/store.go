@@ -29,21 +29,18 @@ type Context struct {
 	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
-// Paas is one platform service (an S3 store today) that belongs to a context.
-// It is either connected (an existing service) or installed in Kubernetes.
-// Config holds non-secret settings; Secret is the encrypted credential blob.
+// Paas is one platform service that belongs to a context (a Kubernetes
+// cluster today). Config holds non-secret settings; Secret is the encrypted
+// credential blob.
 type Paas struct {
 	ID        int64
 	Context   string
 	Name      string
-	Type      string // "s3"
-	Mode      string // "connect" | "install"
+	Type      string // "kubernetes"
 	Config    map[string]string
 	Secret    []byte
-	Status    string // connected | unreachable | installing | installed | failed
+	Status    string // connected | unreachable
 	Message   string
-	Namespace string
-	Release   string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -67,8 +64,6 @@ type Store interface {
 	CreatePaas(ctx context.Context, p Paas) error
 	UpdatePaas(ctx context.Context, p Paas) error // by context+name; keeps ID and CreatedAt
 	DeletePaas(ctx context.Context, contextName, name string) error
-	// InterruptedPaas marks every "installing" row failed (the server restarted mid-install).
-	InterruptedPaas(ctx context.Context) error
 
 	// CreateFirstUser inserts a user only while the users table is empty.
 	CreateFirstUser(ctx context.Context, name, hash string) error
@@ -295,12 +290,12 @@ func (p *PG) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
-const paasCols = `id, context, name, type, mode, config, secret, status, message, namespace, release, created_at, updated_at`
+const paasCols = `id, context, name, type, config, secret, status, message, created_at, updated_at`
 
 func scanPaas(r pgx.Row) (*Paas, error) {
 	var p Paas
-	if err := r.Scan(&p.ID, &p.Context, &p.Name, &p.Type, &p.Mode, &p.Config, &p.Secret, &p.Status, &p.Message,
-		&p.Namespace, &p.Release, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := r.Scan(&p.ID, &p.Context, &p.Name, &p.Type, &p.Config, &p.Secret, &p.Status, &p.Message,
+		&p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if p.Config == nil {
@@ -335,9 +330,9 @@ func (p *PG) GetPaas(ctx context.Context, contextName, name string) (*Paas, erro
 }
 
 func (p *PG) CreatePaas(ctx context.Context, x Paas) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO paas (context, name, type, mode, config, secret, status, message, namespace, release)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		x.Context, x.Name, x.Type, x.Mode, x.Config, x.Secret, x.Status, x.Message, x.Namespace, x.Release)
+	_, err := p.pool.Exec(ctx, `INSERT INTO paas (context, name, type, config, secret, status, message)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		x.Context, x.Name, x.Type, x.Config, x.Secret, x.Status, x.Message)
 	if isUnique(err) {
 		return ErrExists
 	}
@@ -345,9 +340,9 @@ func (p *PG) CreatePaas(ctx context.Context, x Paas) error {
 }
 
 func (p *PG) UpdatePaas(ctx context.Context, x Paas) error {
-	t, err := p.pool.Exec(ctx, `UPDATE paas SET config=$3, secret=$4, status=$5, message=$6, namespace=$7, release=$8, updated_at=now()
+	t, err := p.pool.Exec(ctx, `UPDATE paas SET config=$3, secret=$4, status=$5, message=$6, updated_at=now()
 		WHERE lower(context)=lower($1) AND lower(name)=lower($2)`,
-		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message, x.Namespace, x.Release)
+		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message)
 	if err == nil && t.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -359,10 +354,5 @@ func (p *PG) DeletePaas(ctx context.Context, contextName, name string) error {
 	if err == nil && t.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
-}
-
-func (p *PG) InterruptedPaas(ctx context.Context) error {
-	_, err := p.pool.Exec(ctx, `UPDATE paas SET status='failed', message='interrupted by a server restart; delete and add it again', updated_at=now() WHERE status='installing'`)
 	return err
 }

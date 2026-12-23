@@ -12,11 +12,8 @@ import (
 )
 
 func statusClass(s string) string {
-	switch s {
-	case paas.StatusConnected, paas.StatusInstalled:
+	if s == paas.StatusConnected {
 		return "ok"
-	case paas.StatusInstalling:
-		return "busy"
 	}
 	return "bad"
 }
@@ -40,7 +37,7 @@ func (u *UI) renderPaasList(w http.ResponseWriter, r *http.Request, status int, 
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	v.Context, v.Current, v.Paas, v.DefChart = c, c.Name, list, paas.DefaultGarageChart
+	v.Context, v.Current, v.Paas = c, c.Name, list
 	v.KeyOK = u.Paas.Box != nil
 	u.render(w, r, status, "paas", v)
 }
@@ -52,18 +49,23 @@ func (u *UI) paasList(w http.ResponseWriter, r *http.Request) {
 }
 
 func paasInput(r *http.Request, ctxName string) paas.Input {
-	return paas.Input{Context: ctxName, Name: r.FormValue("name"), Mode: r.FormValue("mode"),
-		Endpoint: r.FormValue("endpoint"), Region: r.FormValue("region"), Access: r.FormValue("access_key"),
-		Secret: r.FormValue("secret_key"), PathStyle: r.FormValue("addressing"),
-		SourceKind: r.FormValue("source_kind"), SourceURL: r.FormValue("source_url"), SourceEP: r.FormValue("source_endpoint"),
-		CredUser: r.FormValue("cred_user"), CredSecret: r.FormValue("cred_secret")}
+	server := r.FormValue("server")
+	if r.FormValue("method") == paas.MethodToken && r.FormValue("server_token") != "" { // the add dialog has one field per method
+		server = r.FormValue("server_token")
+	}
+	return paas.Input{Context: ctxName, Name: r.FormValue("name"), Type: r.FormValue("type"), Method: r.FormValue("method"),
+		Kubeconfig: r.FormValue("kubeconfig"), KubeCtx: r.FormValue("kube_context"), Server: server,
+		Token: r.FormValue("token"), CA: r.FormValue("ca")}
 }
 
 // paasForm echoes what was typed, never a secret.
 func paasForm(r *http.Request) map[string]string {
 	m := map[string]string{"open": "1"}
-	for _, k := range []string{"name", "mode", "endpoint", "region", "access_key", "addressing", "source_kind", "source_url", "source_endpoint", "cred_user"} {
+	for _, k := range []string{"name", "method", "kube_context", "server", "ca"} {
 		m[k] = r.FormValue(k)
+	}
+	if r.FormValue("method") == paas.MethodToken && r.FormValue("server_token") != "" {
+		m["server"] = r.FormValue("server_token")
 	}
 	return m
 }
@@ -135,7 +137,7 @@ func (u *UI) paasDelete(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	if err := u.Paas.Delete(r.Context(), c.Name, r.PathValue("paas"), r.FormValue("force") == "1"); err != nil {
+	if err := u.Paas.Delete(r.Context(), c.Name, r.PathValue("paas")); err != nil {
 		msg, _ := paasErr(err)
 		redirect(w, r, "/c/"+url.PathEscape(c.Name)+"/paas", "", msg)
 		return
