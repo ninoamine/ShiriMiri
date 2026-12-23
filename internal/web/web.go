@@ -131,6 +131,8 @@ type view struct {
 	Paas      []store.Paas
 	One       *store.Paas
 	KeyOK     bool
+	Clusters  []string // names of the context's Kubernetes PaaS
+	DefChart  string
 	Msg, Err  string
 	CacheUp   bool
 	TTL       time.Duration

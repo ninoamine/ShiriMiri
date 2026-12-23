@@ -1,6 +1,25 @@
+{{define "head"}}{{if eq .One.Status "installing"}}<meta http-equiv="refresh" content="5">{{end}}{{end}}
 {{define "content"}}<h1><span class="dot" style="background:{{.Context.Color}}"></span> {{.One.Name}} <span class="pill {{statusClass .One.Status}}">{{.One.Status}}</span></h1>
 {{if .One.Message}}<div class="flash {{if eq .One.Status "connected"}}ok{{else}}err{{end}}">{{.One.Message}}</div>{{end}}
 <div class="card"><form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}">
+{{if eq .One.Type "s3"}}
+{{if eq (index .One.Config "mode") "connect"}}
+<label for="ep">Endpoint URL</label><input id="ep" name="endpoint" type="text" value="{{if .Form}}{{index .Form "endpoint"}}{{else}}{{index .One.Config "endpoint"}}{{end}}">
+<label for="rg">Region</label><input id="rg" name="region" type="text" value="{{if .Form}}{{index .Form "region"}}{{else}}{{index .One.Config "region"}}{{end}}">
+<label for="ak">Access key</label><input id="ak" name="access_key" type="text" autocomplete="off" value="{{if .Form}}{{index .Form "access_key"}}{{else}}{{index .One.Config "access_key"}}{{end}}">
+<label for="sk">Secret key</label><input id="sk" name="secret_key" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one">
+<label for="ad">Addressing</label><select id="ad" name="addressing">{{$a := index .One.Config "addressing"}}<option value="">Automatic (path style)</option><option value="path" {{if eq $a "path"}}selected{{end}}>Path style</option><option value="virtual" {{if eq $a "virtual"}}selected{{end}}>Virtual-hosted style</option></select>
+{{else}}
+{{$k := index .One.Config "source_kind"}}
+<p class="hint">Installed on <strong>{{index .One.Config "cluster"}}</strong>, namespace <code>{{index .One.Config "namespace"}}</code>, release <code>{{index .One.Config "release"}}</code>.</p>
+<label for="sks">Chart source</label><select id="sks" name="source_kind"><option value="git" {{if eq $k "git"}}selected{{end}}>Git</option><option value="oci" {{if eq $k "oci"}}selected{{end}}>OCI registry</option><option value="s3" {{if eq $k "s3"}}selected{{end}}>S3</option></select>
+<label for="su">Source URL</label><input id="su" name="source_url" type="text" value="{{index .One.Config "source_url"}}">
+<label for="se">S3 endpoint <span class="hint">(S3 source only)</span></label><input id="se" name="source_endpoint" type="text" value="{{index .One.Config "source_endpoint"}}">
+<label for="cu">Source user / access key</label><input id="cu" name="cred_user" type="text" autocomplete="off" value="{{index .One.Config "cred_user"}}">
+<label for="cs">Source password / token / secret key</label><input id="cs" name="cred_secret" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one">
+<p class="hint">Saving installs the chart again.</p>
+{{end}}
+{{else}}
 <input type="hidden" name="method" value="{{index .One.Config "method"}}">
 {{if eq (index .One.Config "method") "kubeconfig"}}
 <label for="kc">Kubeconfig</label><textarea id="kc" name="kubeconfig" spellcheck="false" placeholder="leave empty to keep the current one"></textarea>
@@ -11,8 +30,10 @@
 <label for="tk">Token</label><input id="tk" name="token" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one">
 <label for="ca">Cluster CA certificate</label><textarea id="ca" name="ca" spellcheck="false" placeholder="leave empty to keep the current one">{{index .Form "ca"}}</textarea>
 {{end}}
-<p class="hint">Saving tests the connection again.</p>
+{{end}}
+{{if eq .One.Type "kubernetes"}}<p class="hint">Saving tests the connection again.</p>{{end}}
 <p class="row"><button>Save</button><a class="btn ghost" href="/c/{{.Context.Name}}/paas">Back</a></p></form></div>
 <div class="card"><h2>Delete</h2><details><summary>Delete this PaaS…</summary>
-<form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}/delete"><p class="hint">Only the connection is removed; the cluster is untouched.</p><button class="danger">Yes, delete {{.One.Name}}</button></form></details></div>
+<form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}/delete"><p class="hint">{{if eq .One.Type "kubernetes"}}Only the connection is removed; the cluster is untouched. A cluster with installed services cannot be deleted.{{else if eq (index .One.Config "mode") "install"}}This uninstalls it from the cluster.{{else}}Only the connection is removed; the S3 service is untouched.{{end}}</p><button class="danger">Yes, delete {{.One.Name}}</button>
+{{if eq (index .One.Config "mode") "install"}}<p class="hint">If the cluster cannot be reached, remove the record only. Anything already in the cluster is left there.</p><button class="danger ghost" name="force" value="1">Remove the record only</button>{{end}}</form></details></div>
 <p class="status">Created {{ago .One.CreatedAt}} · updated {{ago .One.UpdatedAt}}</p>{{end}}

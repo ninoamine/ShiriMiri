@@ -10,6 +10,7 @@ import (
 	"github.com/ninoamine/shirimiri/internal/cache"
 	"github.com/ninoamine/shirimiri/internal/render"
 	"github.com/ninoamine/shirimiri/internal/source"
+	"k8s.io/client-go/rest"
 )
 
 // Request is one install. JSON tags double as the server API.
@@ -25,6 +26,13 @@ type Request struct {
 	CreateNamespace bool     `json:"createNamespace,omitempty"` // opt-in: create the namespace if missing
 	KubeVersion     string   `json:"kubeVersion,omitempty"`     // render-only override, e.g. 1.31.0
 	RenderOnly      bool     `json:"renderOnly,omitempty"`
+
+	// Set by in-process callers only (never from the API): per-request source
+	// credentials and S3 endpoint, replacing the environment-based ones.
+	Cluster    *rest.Config `json:"-"` // the cluster to install into; nil: the engine's own kubeconfig
+	Auth       *source.Auth `json:"-"`
+	S3Endpoint string       `json:"-"`
+	S3Insecure bool         `json:"-"`
 }
 
 // Result describes what happened.
@@ -55,8 +63,17 @@ func (e *Engine) Install(ctx context.Context, r Request) (*Result, error) {
 	if r.Namespace == "" {
 		r.Namespace = "default"
 	}
+	if r.Cluster != nil {
+		ctx = apply.WithConfig(ctx, r.Cluster)
+	}
 	so := source.Options{Cache: e.Cache, Version: r.Version, Refresh: r.Refresh,
 		S3Endpoint: e.S3Endpoint, S3Insecure: e.S3Insecure, Auth: source.AuthFromEnv(), Logf: e.Logf}
+	if r.Auth != nil {
+		so.Auth = *r.Auth
+	}
+	if r.S3Endpoint != "" {
+		so.S3Endpoint, so.S3Insecure = r.S3Endpoint, r.S3Insecure
+	}
 	chartPath, err := source.Resolve(ctx, r.Chart, so)
 	if err != nil {
 		return nil, err

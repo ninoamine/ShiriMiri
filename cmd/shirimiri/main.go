@@ -176,7 +176,11 @@ func serve(c *cache.Cache, valkey *kv.Valkey) error {
 	if box == nil {
 		log.Printf("SHIRIMIRI_SECRET_KEY is not set: PaaS credentials cannot be stored (installs without credentials still work)")
 	}
-	ps := paas.New(db, box)
+	ps := paas.New(db, box, e)
+	ps.Logf = log.Printf
+	if err := ps.Recover(context.Background()); err != nil {
+		return err
+	}
 	ui := web.New(db, cs, ps).Handler()
 	top := http.NewServeMux()
 	top.Handle("/v1/", h)

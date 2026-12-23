@@ -64,6 +64,8 @@ type Store interface {
 	CreatePaas(ctx context.Context, p Paas) error
 	UpdatePaas(ctx context.Context, p Paas) error // by context+name; keeps ID and CreatedAt
 	DeletePaas(ctx context.Context, contextName, name string) error
+	// InterruptedPaas marks every "installing" row failed (the server restarted mid-install).
+	InterruptedPaas(ctx context.Context) error
 
 	// CreateFirstUser inserts a user only while the users table is empty.
 	CreateFirstUser(ctx context.Context, name, hash string) error
@@ -354,5 +356,10 @@ func (p *PG) DeletePaas(ctx context.Context, contextName, name string) error {
 	if err == nil && t.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	return err
+}
+
+func (p *PG) InterruptedPaas(ctx context.Context) error {
+	_, err := p.pool.Exec(ctx, `UPDATE paas SET status='failed', message='interrupted by a server restart; delete it and add it again', updated_at=now() WHERE status='installing'`)
 	return err
 }

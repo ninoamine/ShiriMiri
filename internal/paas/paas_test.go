@@ -39,7 +39,7 @@ func newSvc(withKey bool) (*Service, *store.Memory, *[]string) {
 		box, _ = credbox.New("a-long-enough-passphrase")
 	}
 	var hosts []string
-	s := New(db, box)
+	s := New(db, box, nil)
 	s.Check = func(_ context.Context, c *rest.Config) (string, error) {
 		hosts = append(hosts, c.Host+"|"+c.BearerToken)
 		return "Kubernetes v1.36.1", nil
@@ -165,7 +165,7 @@ func TestUpdateKeepsBlankSecretsAndDeleteForgets(t *testing.T) {
 	if cfg, _ := s.Config(ctx, "dev", "c"); string(cfg.CAData) != "PEM1" {
 		t.Fatal("blank CA must keep the stored one")
 	}
-	if err := s.Delete(ctx, "dev", "c"); err != nil {
+	if err := s.Delete(ctx, "dev", "c", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.GetPaas(ctx, "dev", "c"); !errors.Is(err, store.ErrNotFound) {
@@ -195,7 +195,7 @@ func TestCheckKubeAgainstAPIServer(t *testing.T) {
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	db := store.NewMemory()
 	box, _ := credbox.New("a-long-enough-passphrase")
-	s := New(db, box) // the real checker
+	s := New(db, box, nil) // the real checker
 	ctx := context.Background()
 	if err := s.Create(ctx, Input{Context: "dev", Name: "ok", Method: MethodToken, Server: srv.URL, Token: "good", CA: ca}); err != nil {
 		t.Fatal(err)

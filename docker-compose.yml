@@ -8,6 +8,14 @@ services:
       SHIRIMIRI_VALKEY_ADDR: valkey:6379
       KUBECONFIG: /kube/config
       SHIRIMIRI_SECRET_KEY: ${SHIRIMIRI_SECRET_KEY:-}
+    # Docker Desktop's own resolver answers nothing for some public names (seen
+    # with git.deuxfleurs.fr), so ask a public one. Service names (postgres,
+    # valkey) are still answered by Docker's embedded DNS. Set SHIRIMIRI_DNS to
+    # your own resolver on a network that needs one.
+    dns: ["${SHIRIMIRI_DNS:-1.1.1.1}"]
+    # That name is only known to Docker Desktop's resolver, so pin it. The
+    # certificate of Docker Desktop's Kubernetes is valid for it.
+    extra_hosts: ["kubernetes.docker.internal:host-gateway"]
     volumes:
       - ${HOME}/.kube:/kube:ro
     depends_on:

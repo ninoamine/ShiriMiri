@@ -70,16 +70,29 @@ Contexts, users and sessions live in PostgreSQL (migrations run at startup). Con
 
 ## PaaS
 
-Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog. Kubernetes is the first type, and it is connect-only: ShiriMiri never creates a cluster. A context can have several clusters (staging, production…).
+Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog with a type.
 
-Two ways to connect:
+### Kubernetes
+
+Connect-only: ShiriMiri never creates a cluster. A context can have several (staging, production…). Two ways to connect:
 
 - **A kubeconfig**, pasted as text. Certificates must be inlined: `kubectl config view --raw --minify --flatten`. Kubeconfigs that read local files, run helper programs (`exec`, cloud login plugins) or disable certificate checks are refused.
 - **An API URL and a token** (a service account token, e.g. `kubectl create token <account> -n <namespace> --duration=8760h`), plus the cluster CA certificate unless it is publicly trusted.
 
-The connection is tested when you save (the API server's version is read) and shown as `connected` or `unreachable` with the reason. Credentials are encrypted in PostgreSQL (`SHIRIMIRI_SECRET_KEY`), never shown again, and a blank field keeps the stored one when editing. Deleting a PaaS only forgets the connection. A context that still has PaaS cannot be deleted.
+The connection is tested when you save and shown as `connected` or `unreachable` with the reason. Deleting a cluster only forgets the connection, and is refused while a service is installed on it.
 
-**Docker Desktop's Kubernetes with Docker Compose:** its kubeconfig says `https://127.0.0.1:6443`, which inside the app's container is the container itself. Put `https://kubernetes.docker.internal:6443` in **API server address** (the certificate is valid for that name, so verification stays on).
+**Docker Desktop's Kubernetes with Docker Compose:** its kubeconfig says `https://127.0.0.1:6443`, which inside the app's container is the container itself. Put `https://kubernetes.docker.internal:6443` in **API server address** (the certificate is valid for that name, so verification stays on). `docker-compose.yml` pins that name to the host and sets a public DNS server (`SHIRIMIRI_DNS`, default 1.1.1.1) because Docker Desktop's resolver fails on some public names.
+
+### S3
+
+Two ways to add one:
+
+- **Connect to an existing S3:** endpoint URL, region, access key and secret key. Works with AWS S3 and compatible services (MinIO, Dell ECS, Garage…); no cluster needed. The connection is tested on save (a bucket listing).
+- **Install (Garage):** you choose one of the context's Kubernetes clusters (the option is disabled until the context has one) and a chart source: OCI, git or S3, with optional credentials. The install uses that cluster's stored connection, goes into namespace `shirimiri-<context>` (created if missing) as release `garage-<name>`, runs in the background and shows `installing`, `installed` or `failed`. Deleting it uninstalls first; if the cluster cannot be reached, **Remove the record only** drops the entry and leaves the cluster alone. Setting up Garage's layout, keys and buckets is not automated yet.
+
+Garage's chart is published in git and as an OCI artifact. The default is the git source pinned to a tag: `git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage`. `oci://git.deuxfleurs.fr/deuxfleurs/charts/garage` also works; without a `:tag` the newest semantic version is used, as `helm install oci://...` does.
+
+Credentials of every PaaS are encrypted in PostgreSQL (`SHIRIMIRI_SECRET_KEY`), never shown again, and a blank field keeps the stored one when editing. A context that still has PaaS cannot be deleted.
 
 ## Private sources
 
