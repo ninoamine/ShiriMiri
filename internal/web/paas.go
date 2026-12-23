@@ -135,7 +135,7 @@ func (u *UI) paasDelete(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	if err := u.Paas.Delete(r.Context(), c.Name, r.PathValue("paas")); err != nil {
+	if err := u.Paas.Delete(r.Context(), c.Name, r.PathValue("paas"), r.FormValue("force") == "1"); err != nil {
 		msg, _ := paasErr(err)
 		redirect(w, r, "/c/"+url.PathEscape(c.Name)+"/paas", "", msg)
 		return

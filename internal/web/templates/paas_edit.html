@@ -19,5 +19,6 @@
 {{end}}
 <p class="row"><button>Save</button><a class="btn ghost" href="/c/{{.Context.Name}}/paas">Back</a></p></form></div>
 <div class="card"><h2>Delete</h2><details><summary>Delete this PaaS…</summary>
-<form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}/delete"><p class="hint">{{if eq .One.Mode "install"}}This uninstalls it from Kubernetes.{{else}}Only the connection is removed; the S3 service is untouched.{{end}}</p><button class="danger">Yes, delete {{.One.Name}}</button></form></details></div>
+<form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}/delete"><p class="hint">{{if eq .One.Mode "install"}}This uninstalls it from Kubernetes.{{else}}Only the connection is removed; the S3 service is untouched.{{end}}</p><button class="danger">Yes, delete {{.One.Name}}</button>
+{{if eq .One.Mode "install"}}<p class="hint">If the cluster cannot be reached, remove the record only. Anything already in the cluster is left there.</p><button class="danger ghost" name="force" value="1">Remove the record only</button>{{end}}</form></details></div>
 <p class="status">Created {{ago .One.CreatedAt}} · updated {{ago .One.UpdatedAt}}</p>{{end}}

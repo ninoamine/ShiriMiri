@@ -7,6 +7,11 @@ services:
       SHIRIMIRI_DATABASE_URL: postgres://shirimiri:${POSTGRES_PASSWORD:-shirimiri}@postgres:5432/shirimiri?sslmode=disable
       SHIRIMIRI_VALKEY_ADDR: valkey:6379
       KUBECONFIG: /kube/config
+      # The kubeconfig of Docker Desktop's Kubernetes says https://127.0.0.1:6443,
+      # which inside the container is the container itself. Its certificate is valid
+      # for kubernetes.docker.internal, which containers can resolve.
+      SHIRIMIRI_KUBE_SERVER: ${SHIRIMIRI_KUBE_SERVER:-}
+      SHIRIMIRI_SECRET_KEY: ${SHIRIMIRI_SECRET_KEY:-}
     volumes:
       - ${HOME}/.kube:/kube:ro
     depends_on:

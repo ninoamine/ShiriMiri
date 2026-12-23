@@ -66,6 +66,7 @@ Contexts, users and sessions live in PostgreSQL (migrations run at startup). Con
 | `SHIRIMIRI_VALKEY_ADDR` | Valkey `host:port` (required for `serve`; the server still runs if it is unreachable) |
 | `SHIRIMIRI_VALKEY_PASSWORD` | Valkey password, if any |
 | `SHIRIMIRI_CACHE_TTL` | Initial cache lifetime, a Go duration (default `5m`) |
+| `SHIRIMIRI_KUBE_SERVER` | Optional replacement for the API server URL in the kubeconfig (TLS is still verified against the new host name) |
 | `SHIRIMIRI_SECRET_KEY` | Passphrase (16+ characters) that encrypts stored PaaS credentials (AES-256-GCM). Without it, credentials cannot be saved |
 
 ## PaaS
@@ -74,6 +75,10 @@ Inside a context, the **PaaS** entry in the left menu lists that context's platf
 
 - **Connect to an existing S3:** endpoint URL, region, access key and secret key. Works with AWS S3 and compatible services (MinIO, Dell ECS, Garage…). The connection is tested on save (a bucket listing); the PaaS is kept with the status `connected` or `unreachable`.
 - **Install in Kubernetes (Garage):** a chart source from OCI, git or S3 with optional credentials, prefilled with the official Garage chart. It is installed into namespace `shirimiri-<context>` (created if missing) as release `garage-<name>`, in the background, with status `installing`, `installed` or `failed`. Setting up Garage's layout, keys and buckets is not automated yet.
+
+The Garage chart is only published in its git repository (there is no OCI chart), so the default is a pinned tag: `git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage`. OCI sources need a version tag.
+
+**Docker Compose with Docker Desktop's Kubernetes:** its kubeconfig names the API server `https://127.0.0.1:6443`, which inside the container is the container itself. Set `SHIRIMIRI_KUBE_SERVER=https://kubernetes.docker.internal:6443` (its certificate is valid for that name; TLS stays verified). Also set `SHIRIMIRI_SECRET_KEY` before saving credentials.
 
 Secrets are encrypted in PostgreSQL and never shown again; leave a secret field empty when editing to keep it. Deleting an installed PaaS uninstalls its release first. A context that still has PaaS cannot be deleted.
 

@@ -34,7 +34,7 @@ const (
 	StatusFailed      = "failed"
 
 	// DefaultGarageChart is the official Garage chart, prefilled in the UI.
-	DefaultGarageChart = "git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=main&path=script/helm/garage"
+	DefaultGarageChart = "git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage"
 
 	NamespacePrefix = "shirimiri-"
 )
@@ -127,6 +127,12 @@ func validateSource(kind, ref string) error {
 	}
 	if !strings.HasPrefix(ref, prefix) || len(ref) == len(prefix) {
 		return invalid("a %s source must start with %s", strings.ToUpper(kind), prefix)
+	}
+	if kind == "oci" {
+		last := ref[strings.LastIndex(ref, "/")+1:]
+		if !strings.Contains(last, ":") {
+			return invalid("an OCI source needs a version tag, e.g. oci://host/repo/chart:1.2.3")
+		}
 	}
 	return nil
 }
@@ -297,8 +303,9 @@ func (s *Service) Update(ctx context.Context, in Input) error {
 }
 
 // Delete removes a service. An installed one is uninstalled from the cluster
-// first; if that fails the row stays (marked failed) so it can be retried.
-func (s *Service) Delete(ctx context.Context, contextName, name string) error {
+// first; if that fails the row stays (marked failed) so it can be retried,
+// unless force is set, which removes the record without touching the cluster.
+func (s *Service) Delete(ctx context.Context, contextName, name string, force bool) error {
 	p, err := s.Store.GetPaas(ctx, contextName, name)
 	if err != nil {
 		return err
@@ -310,7 +317,9 @@ func (s *Service) Delete(ctx context.Context, contextName, name string) error {
 		if s.Installer == nil {
 			return errors.New("no Kubernetes installer configured")
 		}
-		if _, err := s.Installer.Uninstall(ctx, p.Release, p.Namespace, false); err != nil && !strings.Contains(err.Error(), "not found") {
+		if force {
+			// Remove the record only; whatever is in the cluster stays there.
+		} else if _, err := s.Installer.Uninstall(ctx, p.Release, p.Namespace, false); err != nil && !strings.Contains(err.Error(), "not found") {
 			p.Status, p.Message = StatusFailed, "uninstall failed: "+err.Error()
 			_ = s.Store.UpdatePaas(ctx, *p)
 			return fmt.Errorf("uninstall %s: %w", p.Release, err)

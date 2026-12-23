@@ -98,6 +98,7 @@ func TestValidation(t *testing.T) {
 		{Context: "dev", Name: "ok", Mode: Connect, Endpoint: "https://x", Secret: "b"},
 		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "git+https://x"},
 		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c", CredUser: "u"},
+		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "oci://git.deuxfleurs.fr/deuxfleurs/charts/garage"},
 		{Context: "bad-", Name: "ok", Mode: Install, SourceKind: "git", SourceURL: "git+https://x/y.git"},
 	}
 	for i, in := range bad {
@@ -134,7 +135,7 @@ func TestInstallAndDelete(t *testing.T) {
 	if r := f.reqs[1]; r.Auth.GitToken != "tok" || !r.Force {
 		t.Fatalf("update request: %+v", r)
 	}
-	if err := s.Delete(ctx, "dev", "garage"); err != nil {
+	if err := s.Delete(ctx, "dev", "garage", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.uninstall) != 1 || f.uninstall[0] != "shirimiri-dev/garage-garage" {
@@ -155,14 +156,23 @@ func TestInstallFailureAndFailedUninstallKeepRow(t *testing.T) {
 	if p, _ := db.GetPaas(ctx, "dev", "g"); p.Status != StatusFailed || p.Message != "boom" {
 		t.Fatalf("%+v", p)
 	}
-	if err := s.Delete(ctx, "dev", "g"); err == nil {
+	if err := s.Delete(ctx, "dev", "g", false); err == nil {
 		t.Fatal("failed uninstall must be reported")
 	}
 	if _, err := db.GetPaas(ctx, "dev", "g"); err != nil {
 		t.Fatal("row must stay so the delete can be retried")
 	}
+	if err := s.Delete(ctx, "dev", "g", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GetPaas(ctx, "dev", "g"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("forced delete must remove the row")
+	}
 	f.err = nil
-	if err := s.Delete(ctx, "dev", "g"); err != nil {
+	if err := s.Create(ctx, Input{Context: "dev", Name: "g", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c:1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "dev", "g", false); err != nil {
 		t.Fatal(err)
 	}
 }
