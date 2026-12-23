@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ninoamine/shirimiri/internal/credbox"
 	"github.com/ninoamine/shirimiri/internal/engine"
-	"github.com/ninoamine/shirimiri/internal/secrets"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
 
@@ -29,9 +29,9 @@ func (f *fakeInstaller) Uninstall(_ context.Context, rel, ns string, _ bool) (*e
 
 func newSvc(t *testing.T, withKey bool) (*Service, *store.Memory, *fakeInstaller) {
 	db := store.NewMemory()
-	var box *secrets.Box
+	var box *credbox.Box
 	if withKey {
-		box, _ = secrets.New("a-long-enough-passphrase")
+		box, _ = credbox.New("a-long-enough-passphrase")
 	}
 	f := &fakeInstaller{}
 	s := New(db, box, f)

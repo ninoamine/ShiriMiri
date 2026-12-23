@@ -16,8 +16,8 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"github.com/ninoamine/shirimiri/internal/credbox"
 	"github.com/ninoamine/shirimiri/internal/engine"
-	"github.com/ninoamine/shirimiri/internal/secrets"
 	"github.com/ninoamine/shirimiri/internal/source"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
@@ -57,7 +57,7 @@ type Checker func(ctx context.Context, endpoint, region, access, secret string, 
 // Service is safe for concurrent use.
 type Service struct {
 	Store     store.Store
-	Box       *secrets.Box // nil: credentials cannot be stored
+	Box       *credbox.Box // nil: credentials cannot be stored
 	Installer Installer
 	Check     Checker
 	Logf      func(string, ...any)
@@ -65,7 +65,7 @@ type Service struct {
 	Sync bool
 }
 
-func New(s store.Store, box *secrets.Box, inst Installer) *Service {
+func New(s store.Store, box *credbox.Box, inst Installer) *Service {
 	return &Service{Store: s, Box: box, Installer: inst, Check: CheckS3}
 }
 
