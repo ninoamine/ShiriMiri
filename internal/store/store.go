@@ -29,6 +29,22 @@ type Context struct {
 	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
+// Paas is one platform service that belongs to a context (a Kubernetes
+// cluster today). Config holds non-secret settings; Secret is the encrypted
+// credential blob.
+type Paas struct {
+	ID        int64
+	Context   string
+	Name      string
+	Type      string // "kubernetes"
+	Config    map[string]string
+	Secret    []byte
+	Status    string // connected | unreachable
+	Message   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type User struct {
 	ID   int64
 	Name string
@@ -42,6 +58,12 @@ type Store interface {
 	CreateContext(ctx context.Context, c Context) error
 	UpdateContext(ctx context.Context, c Context) error
 	DeleteContext(ctx context.Context, name string) error
+
+	ListPaas(ctx context.Context, contextName string) ([]Paas, error)
+	GetPaas(ctx context.Context, contextName, name string) (*Paas, error)
+	CreatePaas(ctx context.Context, p Paas) error
+	UpdatePaas(ctx context.Context, p Paas) error // by context+name; keeps ID and CreatedAt
+	DeletePaas(ctx context.Context, contextName, name string) error
 
 	// CreateFirstUser inserts a user only while the users table is empty.
 	CreateFirstUser(ctx context.Context, name, hash string) error
@@ -265,5 +287,72 @@ func (p *PG) GetSetting(ctx context.Context, key string) (string, bool, error) {
 
 func (p *PG) SetSetting(ctx context.Context, key, value string) error {
 	_, err := p.pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, key, value)
+	return err
+}
+
+const paasCols = `id, context, name, type, config, secret, status, message, created_at, updated_at`
+
+func scanPaas(r pgx.Row) (*Paas, error) {
+	var p Paas
+	if err := r.Scan(&p.ID, &p.Context, &p.Name, &p.Type, &p.Config, &p.Secret, &p.Status, &p.Message,
+		&p.CreatedAt, &p.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if p.Config == nil {
+		p.Config = map[string]string{}
+	}
+	return &p, nil
+}
+
+func (p *PG) ListPaas(ctx context.Context, contextName string) ([]Paas, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) ORDER BY lower(name)`, contextName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Paas{}
+	for rows.Next() {
+		x, err := scanPaas(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *x)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) GetPaas(ctx context.Context, contextName, name string) (*Paas, error) {
+	x, err := scanPaas(p.pool.QueryRow(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return x, err
+}
+
+func (p *PG) CreatePaas(ctx context.Context, x Paas) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO paas (context, name, type, config, secret, status, message)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		x.Context, x.Name, x.Type, x.Config, x.Secret, x.Status, x.Message)
+	if isUnique(err) {
+		return ErrExists
+	}
+	return err
+}
+
+func (p *PG) UpdatePaas(ctx context.Context, x Paas) error {
+	t, err := p.pool.Exec(ctx, `UPDATE paas SET config=$3, secret=$4, status=$5, message=$6, updated_at=now()
+		WHERE lower(context)=lower($1) AND lower(name)=lower($2)`,
+		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (p *PG) DeletePaas(ctx context.Context, contextName, name string) error {
+	t, err := p.pool.Exec(ctx, `DELETE FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }

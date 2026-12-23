@@ -1,0 +1,18 @@
+{{define "content"}}<h1><span class="dot" style="background:{{.Context.Color}}"></span> {{.One.Name}} <span class="pill {{statusClass .One.Status}}">{{.One.Status}}</span></h1>
+{{if .One.Message}}<div class="flash {{if eq .One.Status "connected"}}ok{{else}}err{{end}}">{{.One.Message}}</div>{{end}}
+<div class="card"><form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}">
+<input type="hidden" name="method" value="{{index .One.Config "method"}}">
+{{if eq (index .One.Config "method") "kubeconfig"}}
+<label for="kc">Kubeconfig</label><textarea id="kc" name="kubeconfig" spellcheck="false" placeholder="leave empty to keep the current one"></textarea>
+<label for="kx">Context</label><input id="kx" name="kube_context" type="text" value="{{if .Form}}{{index .Form "kube_context"}}{{else}}{{index .One.Config "kube_context"}}{{end}}">
+<label for="ks">API server address <span class="hint">(optional override)</span></label><input id="ks" name="server" type="text" value="{{if .Form}}{{index .Form "server"}}{{else}}{{index .One.Config "server_override"}}{{end}}" placeholder="https://kubernetes.docker.internal:6443">
+{{else}}
+<label for="ts">API server URL</label><input id="ts" name="server" type="text" value="{{if .Form}}{{index .Form "server"}}{{else}}{{index .One.Config "server"}}{{end}}">
+<label for="tk">Token</label><input id="tk" name="token" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one">
+<label for="ca">Cluster CA certificate</label><textarea id="ca" name="ca" spellcheck="false" placeholder="leave empty to keep the current one">{{index .Form "ca"}}</textarea>
+{{end}}
+<p class="hint">Saving tests the connection again.</p>
+<p class="row"><button>Save</button><a class="btn ghost" href="/c/{{.Context.Name}}/paas">Back</a></p></form></div>
+<div class="card"><h2>Delete</h2><details><summary>Delete this PaaS…</summary>
+<form method="post" action="/c/{{.Context.Name}}/paas/{{.One.Name}}/delete"><p class="hint">Only the connection is removed; the cluster is untouched.</p><button class="danger">Yes, delete {{.One.Name}}</button></form></details></div>
+<p class="status">Created {{ago .One.CreatedAt}} · updated {{ago .One.UpdatedAt}}</p>{{end}}

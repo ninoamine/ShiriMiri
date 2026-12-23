@@ -7,6 +7,7 @@ services:
       SHIRIMIRI_DATABASE_URL: postgres://shirimiri:${POSTGRES_PASSWORD:-shirimiri}@postgres:5432/shirimiri?sslmode=disable
       SHIRIMIRI_VALKEY_ADDR: valkey:6379
       KUBECONFIG: /kube/config
+      SHIRIMIRI_SECRET_KEY: ${SHIRIMIRI_SECRET_KEY:-}
     volumes:
       - ${HOME}/.kube:/kube:ro
     depends_on:

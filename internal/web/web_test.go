@@ -1,14 +1,19 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"k8s.io/client-go/rest"
+
 	"github.com/ninoamine/shirimiri/internal/contexts"
+	"github.com/ninoamine/shirimiri/internal/credbox"
 	"github.com/ninoamine/shirimiri/internal/kv"
+	"github.com/ninoamine/shirimiri/internal/paas"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
 
@@ -49,7 +54,7 @@ func (c *client) do(method, path string, form url.Values, hdr ...string) *httpte
 
 func newClient(t *testing.T) (*client, *store.Memory, *kv.Memory) {
 	db, k := store.NewMemory(), kv.NewMemory()
-	return &client{t: t, h: New(db, contexts.New(db, k)).Handler()}, db, k
+	return &client{t: t, h: New(db, contexts.New(db, k), paas.New(db, nil)).Handler()}, db, k
 }
 
 func loc(w *httptest.ResponseRecorder) string { return w.Header().Get("Location") }
@@ -181,5 +186,49 @@ func TestSettingsAndRefresh(t *testing.T) {
 	}
 	if w := c.do("GET", "/settings/contexts", nil); w.Code != 200 {
 		t.Errorf("UI broke with Valkey down: %d", w.Code)
+	}
+}
+
+func TestPaasPagesAndContextDeleteGuard(t *testing.T) {
+	db, k := store.NewMemory(), kv.NewMemory()
+	box, _ := credbox.New("a-long-enough-passphrase")
+	ps := paas.New(db, box)
+	ps.Check = func(context.Context, *rest.Config) (string, error) { return "Kubernetes v1.36.1", nil }
+	c := &client{t: t, h: New(db, contexts.New(db, k), ps).Handler()}
+	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
+	c.do("POST", "/settings/contexts", url.Values{"name": {"dev"}, "color": {"#112233"}})
+
+	w := c.do("GET", "/c/dev/paas", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No PaaS in this context yet") || !strings.Contains(w.Body.String(), `href="/c/dev/paas"`) {
+		t.Fatalf("empty list: %d %s", w.Code, w.Body.String())
+	}
+	// A refused form re-opens the dialog with the error and never echoes the token.
+	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"k"}, "method": {"token"}, "server_token": {"http://insecure"}, "token": {"tok-secret"}})
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "https URL") || !strings.Contains(w.Body.String(), `<dialog id="add" open>`) || strings.Contains(w.Body.String(), "tok-secret") {
+		t.Fatalf("refused: %d", w.Code)
+	}
+	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"staging"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"tok-secret"}})
+	if w.Code != 303 {
+		t.Fatalf("add: %d %s", w.Code, w.Body.String())
+	}
+	w = c.do("GET", "/c/dev/paas", nil)
+	if !strings.Contains(w.Body.String(), "https://k8s.example.com:6443") || !strings.Contains(w.Body.String(), "Kubernetes v1.36.1") || strings.Contains(w.Body.String(), "tok-secret") {
+		t.Fatalf("list: %s", w.Body.String())
+	}
+	if w = c.do("GET", "/c/dev/paas/staging", nil); w.Code != 200 || strings.Contains(w.Body.String(), "tok-secret") {
+		t.Fatalf("edit page: %d", w.Code)
+	}
+	if w = c.do("POST", "/c/dev/paas/staging", url.Values{"server": {"https://k8s2.example.com:6443"}}); w.Code != 303 {
+		t.Fatalf("update: %d", w.Code)
+	}
+	// A context that still has a PaaS cannot be deleted.
+	if w = c.do("POST", "/c/dev/delete", nil); !strings.Contains(loc(w), "PaaS") {
+		t.Fatalf("delete guard: %s", loc(w))
+	}
+	if w = c.do("POST", "/c/dev/paas/staging/delete", nil); !strings.Contains(loc(w), "msg=") {
+		t.Fatalf("delete: %s", loc(w))
+	}
+	if w = c.do("POST", "/c/dev/delete", nil); strings.Contains(loc(w), "err=") {
+		t.Fatalf("delete context after PaaS removal: %s", loc(w))
 	}
 }

@@ -1,6 +1,6 @@
 {{define "base"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ShiriMiri</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
+<title>ShiriMiri</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css">{{block "head" .}}{{end}}</head>
 <body>
 {{if .User}}
 <aside>
@@ -11,6 +11,9 @@
       {{range .Contexts}}<a href="/c/{{.Name}}" class="{{if eq .Name $.Current}}on{{end}}"><span class="dot" style="background:{{.Color}}"></span>{{.Name}}</a>{{end}}
       <a href="/settings/contexts">Manage contexts…</a>
     </div></details>
+  {{if .Current}}<nav><div class="side-label">{{.Current}}</div>
+    <a href="/c/{{.Current}}" class="{{if eq .Page "context"}}on{{end}}">Overview</a>
+    <a href="/c/{{.Current}}/paas" class="{{if or (eq .Page "paas") (eq .Page "paas_edit")}}on{{end}}">PaaS</a></nav>{{end}}
   <nav><div class="side-label">Settings</div>
     <a href="/settings/general" class="{{if eq .Page "settings"}}on{{end}}">General</a>
     <a href="/settings/contexts" class="{{if or (eq .Page "contexts") (eq .Page "context")}}on{{end}}">Contexts</a></nav>

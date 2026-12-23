@@ -11,7 +11,7 @@ shirimiri install <release> --chart <ref> [--namespace ns] [--context ctx]
 shirimiri cache clear        # empties the Valkey chart cache
 ```
 
-- **Chart sources:** local path, `oci://host/repo/chart:1.2.3`,
+- **Chart sources:** local path, `oci://host/repo/chart:1.2.3` (the tag is optional: the newest version is used),
   `git+https://host/org/repo.git?ref=v1&path=charts/app`, `s3://bucket/key.tgz`
   (use `--s3-endpoint`, `--s3-insecure` for MinIO; credentials from the usual
   `AWS_*` environment variables), `https://.../chart.tgz`.
@@ -66,6 +66,20 @@ Contexts, users and sessions live in PostgreSQL (migrations run at startup). Con
 | `SHIRIMIRI_VALKEY_ADDR` | Valkey `host:port` (required for `serve`; the server still runs if it is unreachable) |
 | `SHIRIMIRI_VALKEY_PASSWORD` | Valkey password, if any |
 | `SHIRIMIRI_CACHE_TTL` | Initial cache lifetime, a Go duration (default `5m`) |
+| `SHIRIMIRI_SECRET_KEY` | Passphrase (16+ characters) that encrypts stored PaaS credentials (AES-256-GCM). Without it, credentials cannot be saved |
+
+## PaaS
+
+Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog. Kubernetes is the first type, and it is connect-only: ShiriMiri never creates a cluster. A context can have several clusters (staging, production…).
+
+Two ways to connect:
+
+- **A kubeconfig**, pasted as text. Certificates must be inlined: `kubectl config view --raw --minify --flatten`. Kubeconfigs that read local files, run helper programs (`exec`, cloud login plugins) or disable certificate checks are refused.
+- **An API URL and a token** (a service account token, e.g. `kubectl create token <account> -n <namespace> --duration=8760h`), plus the cluster CA certificate unless it is publicly trusted.
+
+The connection is tested when you save (the API server's version is read) and shown as `connected` or `unreachable` with the reason. Credentials are encrypted in PostgreSQL (`SHIRIMIRI_SECRET_KEY`), never shown again, and a blank field keeps the stored one when editing. Deleting a PaaS only forgets the connection. A context that still has PaaS cannot be deleted.
+
+**Docker Desktop's Kubernetes with Docker Compose:** its kubeconfig says `https://127.0.0.1:6443`, which inside the app's container is the container itself. Put `https://kubernetes.docker.internal:6443` in **API server address** (the certificate is valid for that name, so verification stays on).
 
 ## Private sources
 

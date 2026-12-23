@@ -224,6 +224,11 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	if strings.EqualFold(name, DefaultName) {
 		return fmt.Errorf("%w: the default context cannot be deleted", ErrInvalid)
 	}
+	if ps, err := s.Store.ListPaas(ctx, name); err != nil {
+		return err
+	} else if len(ps) > 0 {
+		return fmt.Errorf("%w: this context still has %d PaaS; delete them first", ErrInvalid, len(ps))
+	}
 	if err := s.Store.DeleteContext(ctx, name); err != nil {
 		return err
 	}
