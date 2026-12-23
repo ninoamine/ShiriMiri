@@ -61,5 +61,7 @@ dialog::backdrop{background:rgba(16,21,38,.45)}
 dialog[open]:not(:modal){position:fixed;top:4rem;left:50%;transform:translateX(-50%);z-index:20}
 fieldset.modes{border:0;padding:0;margin:.8rem 0 0}fieldset.modes legend{font-weight:600;padding:0}
 label.inline{display:flex;gap:.5rem;align-items:center;font-weight:400;margin:.3rem 0}
-.dlg:has(#m-connect:checked) .only-install,.dlg:has(#m-install:checked) .only-connect{display:none}
 .hint.err{color:var(--danger)}
+.dlg:has(#t option[value=kubernetes]:checked) .t-s3,.dlg:has(#t option[value=s3]:checked) .t-kube{display:none}
+.dlg:has(#k-kc:checked) .k-tok,.dlg:has(#k-tok:checked) .k-kc{display:none}
+.dlg:has(#s-con:checked) .s-ins,.dlg:has(#s-ins:checked) .s-con{display:none}

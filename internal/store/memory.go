@@ -220,3 +220,14 @@ func (m *Memory) DeletePaas(_ context.Context, c, n string) error {
 	m.paas = append(m.paas[:i], m.paas[i+1:]...)
 	return nil
 }
+
+func (m *Memory) InterruptedPaas(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.paas {
+		if m.paas[i].Status == "installing" {
+			m.paas[i].Status = "failed"
+		}
+	}
+	return nil
+}

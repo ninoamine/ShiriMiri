@@ -63,14 +63,31 @@ func rank(kind string) int {
 // Apply server-side applies every object into the cluster of the given
 // kubeconfig context ("" = current). Returns "kind/name" for each applied object.
 func Apply(ctx context.Context, kubeconfig, kubeContext, namespace, release string, objs []*unstructured.Unstructured) ([]Ref, error) {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return nil, err
 	}
 	return applyWith(ctx, cfg, namespace, release, objs)
 }
 
-func restConfig(kubeconfig, kubeContext string) (*rest.Config, error) {
+type cfgKey struct{}
+
+// WithConfig makes every call that receives the returned context talk to the
+// cluster cfg describes, instead of the one the kubeconfig path/context name.
+func WithConfig(ctx context.Context, cfg *rest.Config) context.Context {
+	return context.WithValue(ctx, cfgKey{}, cfg)
+}
+
+// ConfigFrom returns the configuration set by WithConfig, or nil.
+func ConfigFrom(ctx context.Context) *rest.Config {
+	c, _ := ctx.Value(cfgKey{}).(*rest.Config)
+	return c
+}
+
+func restConfig(ctx context.Context, kubeconfig, kubeContext string) (*rest.Config, error) {
+	if c, ok := ctx.Value(cfgKey{}).(*rest.Config); ok && c != nil {
+		return rest.CopyConfig(c), nil
+	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = kubeconfig
 	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: kubeContext})
@@ -176,7 +193,7 @@ type State struct {
 
 // LoadState returns the release state, or nil if the release is unknown.
 func LoadState(ctx context.Context, kubeconfig, kubeContext, namespace, release string) (*State, error) {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +221,7 @@ func LoadState(ctx context.Context, kubeconfig, kubeContext, namespace, release 
 
 // SaveState records the hash and inventory of what was just applied.
 func SaveState(ctx context.Context, kubeconfig, kubeContext, namespace, release string, st State) error {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return err
 	}
@@ -234,7 +251,7 @@ func SaveState(ctx context.Context, kubeconfig, kubeContext, namespace, release 
 
 // DeleteState removes the release state ConfigMap.
 func DeleteState(ctx context.Context, kubeconfig, kubeContext, namespace, release string) error {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return err
 	}
@@ -267,7 +284,7 @@ func Stale(old, current []Ref) []Ref {
 // Delete removes the given objects, ignoring ones that are already gone.
 // Protected refs are skipped and returned in skipped.
 func Delete(ctx context.Context, kubeconfig, kubeContext string, refs []Ref) (deleted, skipped []Ref, err error) {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -312,7 +329,7 @@ func Delete(ctx context.Context, kubeconfig, kubeContext string, refs []Ref) (de
 
 // EnsureNamespace creates the namespace if it does not exist (server-side apply, idempotent).
 func EnsureNamespace(ctx context.Context, kubeconfig, kubeContext, namespace string) error {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return err
 	}
@@ -335,7 +352,7 @@ func EnsureNamespace(ctx context.Context, kubeconfig, kubeContext, namespace str
 // Capabilities asks the cluster for its version and served API versions so
 // charts render for the cluster they will be applied to.
 func Capabilities(ctx context.Context, kubeconfig, kubeContext string) (string, []string, error) {
-	cfg, err := restConfig(kubeconfig, kubeContext)
+	cfg, err := restConfig(ctx, kubeconfig, kubeContext)
 	if err != nil {
 		return "", nil, err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ninoamine/shirimiri/internal/contexts"
 	"github.com/ninoamine/shirimiri/internal/credbox"
+	"github.com/ninoamine/shirimiri/internal/engine"
 	"github.com/ninoamine/shirimiri/internal/kv"
 	"github.com/ninoamine/shirimiri/internal/paas"
 	"github.com/ninoamine/shirimiri/internal/store"
@@ -54,7 +55,7 @@ func (c *client) do(method, path string, form url.Values, hdr ...string) *httpte
 
 func newClient(t *testing.T) (*client, *store.Memory, *kv.Memory) {
 	db, k := store.NewMemory(), kv.NewMemory()
-	return &client{t: t, h: New(db, contexts.New(db, k), paas.New(db, nil)).Handler()}, db, k
+	return &client{t: t, h: New(db, contexts.New(db, k), paas.New(db, nil, nil)).Handler()}, db, k
 }
 
 func loc(w *httptest.ResponseRecorder) string { return w.Header().Get("Location") }
@@ -192,7 +193,7 @@ func TestSettingsAndRefresh(t *testing.T) {
 func TestPaasPagesAndContextDeleteGuard(t *testing.T) {
 	db, k := store.NewMemory(), kv.NewMemory()
 	box, _ := credbox.New("a-long-enough-passphrase")
-	ps := paas.New(db, box)
+	ps := paas.New(db, box, nil)
 	ps.Check = func(context.Context, *rest.Config) (string, error) { return "Kubernetes v1.36.1", nil }
 	c := &client{t: t, h: New(db, contexts.New(db, k), ps).Handler()}
 	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
@@ -230,5 +231,71 @@ func TestPaasPagesAndContextDeleteGuard(t *testing.T) {
 	}
 	if w = c.do("POST", "/c/dev/delete", nil); strings.Contains(loc(w), "err=") {
 		t.Fatalf("delete context after PaaS removal: %s", loc(w))
+	}
+}
+
+type okInstaller struct{ installed []string }
+
+func (o *okInstaller) Install(_ context.Context, r engine.Request) (*engine.Result, error) {
+	o.installed = append(o.installed, r.Namespace+"/"+r.Release)
+	return &engine.Result{Status: "applied"}, nil
+}
+func (o *okInstaller) Uninstall(context.Context, string, string, bool) (*engine.Result, error) {
+	return &engine.Result{}, nil
+}
+
+func TestS3PaasNeedsAClusterAndRendersEverywhere(t *testing.T) {
+	db, k := store.NewMemory(), kv.NewMemory()
+	box, _ := credbox.New("a-long-enough-passphrase")
+	inst := &okInstaller{}
+	ps := paas.New(db, box, inst)
+	ps.Sync = true
+	ps.Check = func(context.Context, *rest.Config) (string, error) { return "Kubernetes v1.36.1", nil }
+	ps.CheckS3 = func(context.Context, string, string, string, string, bool) error { return nil }
+	c := &client{t: t, h: New(db, contexts.New(db, k), ps).Handler()}
+	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
+
+	// No cluster yet: the dialog says so and an install is refused.
+	w := c.do("GET", "/c/default/paas", nil)
+	if !strings.Contains(w.Body.String(), "Installing needs a Kubernetes cluster") || !strings.Contains(w.Body.String(), "disabled") {
+		t.Fatalf("hint missing: %s", w.Body.String())
+	}
+	install := url.Values{"type": {"s3"}, "name": {"garage"}, "mode": {"install"}, "cluster": {"dev-01"}, "source_kind": {"git"}, "source_url": {paas.DefaultGarageChart}}
+	if w = c.do("POST", "/c/default/paas", install); w.Code != 422 || !strings.Contains(w.Body.String(), "add one first") && !strings.Contains(w.Body.String(), "not a Kubernetes PaaS") {
+		t.Fatalf("install without cluster: %d", w.Code)
+	}
+	// Connecting to an existing S3 needs no cluster.
+	w = c.do("POST", "/c/default/paas", url.Values{"type": {"s3"}, "name": {"minio"}, "mode": {"connect"}, "endpoint": {"http://minio:9000"}, "access_key": {"a"}, "secret_key": {"s3-secret"}})
+	if w.Code != 303 {
+		t.Fatalf("connect: %d %s", w.Code, w.Body.String())
+	}
+	// With a cluster the dialog offers it and the install goes through.
+	if w = c.do("POST", "/c/default/paas", url.Values{"type": {"kubernetes"}, "name": {"dev-01"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"t"}}); w.Code != 303 {
+		t.Fatalf("cluster: %d %s", w.Code, w.Body.String())
+	}
+	if w = c.do("GET", "/c/default/paas", nil); !strings.Contains(w.Body.String(), `<option value="dev-01"`) {
+		t.Fatalf("cluster not offered: %s", w.Body.String())
+	}
+	if w = c.do("POST", "/c/default/paas", install); w.Code != 303 || len(inst.installed) != 1 || inst.installed[0] != "shirimiri-default/garage-garage" {
+		t.Fatalf("install: %d %v", w.Code, inst.installed)
+	}
+	list := c.do("GET", "/c/default/paas", nil).Body.String()
+	if !strings.Contains(list, "Installed on dev-01") || strings.Contains(list, "s3-secret") {
+		t.Fatalf("list: %s", list)
+	}
+	for _, n := range []string{"minio", "garage", "dev-01"} {
+		if w = c.do("GET", "/c/default/paas/"+n, nil); w.Code != 200 || strings.Contains(w.Body.String(), "s3-secret") {
+			t.Fatalf("edit page %s: %d", n, w.Code)
+		}
+	}
+	// The cluster that hosts garage cannot be deleted; the message says why.
+	if w = c.do("POST", "/c/default/paas/dev-01/delete", nil); !strings.Contains(loc(w), "err=") || !strings.Contains(loc(w), "garage") {
+		t.Fatalf("cluster delete: %s", loc(w))
+	}
+	if w = c.do("POST", "/c/default/paas/garage/delete", nil); !strings.Contains(loc(w), "msg=") {
+		t.Fatalf("uninstall: %s", loc(w))
+	}
+	if w = c.do("POST", "/c/default/paas/dev-01/delete", nil); !strings.Contains(loc(w), "msg=") {
+		t.Fatalf("cluster delete after: %s", loc(w))
 	}
 }

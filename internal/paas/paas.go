@@ -1,5 +1,6 @@
-// Package paas manages the platform services attached to a context. The first
-// type is a Kubernetes cluster, which is only ever connected, never created.
+// Package paas manages the platform services attached to a context. A
+// Kubernetes cluster is only ever connected, never created. An S3 service is
+// either connected or installed (Garage) into one of the context's clusters.
 package paas
 
 import (
@@ -30,6 +31,9 @@ const (
 
 	StatusConnected   = "connected"
 	StatusUnreachable = "unreachable"
+	StatusInstalling  = "installing"
+	StatusInstalled   = "installed"
+	StatusFailed      = "failed"
 
 	maxKubeconfig = 64 << 10
 )
@@ -48,10 +52,21 @@ type Service struct {
 	Store store.Store
 	Box   *credbox.Box // nil: credentials cannot be stored
 	Check Checker
+	// S3 services
+	CheckS3   S3Checker
+	Installer Installer
+	Logf      func(string, ...any)
+	Sync      bool // run installs in the caller's goroutine (tests)
 }
 
-func New(s store.Store, box *credbox.Box) *Service {
-	return &Service{Store: s, Box: box, Check: CheckKube}
+func New(s store.Store, box *credbox.Box, inst Installer) *Service {
+	return &Service{Store: s, Box: box, Check: CheckKube, CheckS3: CheckS3, Installer: inst}
+}
+
+func (s *Service) logf(f string, a ...any) {
+	if s.Logf != nil {
+		s.Logf(f, a...)
+	}
 }
 
 // Input is what the "add" and "edit" forms submit.
@@ -60,6 +75,21 @@ type Input struct {
 	Name    string
 	Type    string
 
+	// S3 (Type "s3")
+	Mode       string // connect | install
+	Endpoint   string // connect: URL of the S3 service
+	Region     string
+	Access     string
+	SecretKey  string
+	PathStyle  string // "", "path" or "virtual"
+	Cluster    string // install: name of a Kubernetes PaaS of this context
+	SourceKind string // install: oci | git | s3
+	SourceURL  string
+	SourceEP   string // only for an s3 source
+	CredUser   string
+	CredSecret string
+
+	// Kubernetes
 	Method     string // kubeconfig | token
 	Kubeconfig string // pasted kubeconfig
 	KubeCtx    string // context inside the kubeconfig; empty: its current one
@@ -75,6 +105,7 @@ func invalid(f string, a ...any) error {
 // secretBlob is what gets encrypted. The CA certificate is public but is kept
 // here so a stored configuration is one unit.
 type secretBlob struct {
+	Secret     string `json:"secret,omitempty"` // S3 secret key or source credential
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	Token      string `json:"token,omitempty"`
 	CA         string `json:"ca,omitempty"`
@@ -188,13 +219,10 @@ func kubeConfig(method, kubeconfig, kubeCtx, server, token, ca string) (*rest.Co
 	return cfg, kubeCtx, nil
 }
 
-func (s *Service) build(in Input, old *store.Paas) (store.Paas, *rest.Config, error) {
+func (s *Service) buildKube(in Input, old *store.Paas) (store.Paas, *rest.Config, error) {
 	p := store.Paas{Context: in.Context, Name: strings.ToLower(strings.TrimSpace(in.Name)), Type: TypeKubernetes, Config: map[string]string{}}
 	if old != nil {
 		p.Name = old.Name
-	}
-	if in.Type != "" && in.Type != TypeKubernetes {
-		return p, nil, invalid("only Kubernetes is available for now")
 	}
 	if !nameRe.MatchString(p.Name) {
 		return p, nil, invalid("the name must be 1 to 40 lowercase letters, digits or dashes, starting and ending with a letter or digit")
@@ -232,7 +260,14 @@ func (s *Service) Get(ctx context.Context, contextName, name string) (*store.Paa
 // Create validates, tests the connection and saves. A cluster that cannot be
 // reached is still saved, with the reason as its status message.
 func (s *Service) Create(ctx context.Context, in Input) error {
-	p, cfg, err := s.build(in, nil)
+	switch in.Type {
+	case TypeS3:
+		return s.createS3(ctx, in)
+	case "", TypeKubernetes:
+	default:
+		return invalid("choose Kubernetes or S3")
+	}
+	p, cfg, err := s.buildKube(in, nil)
 	if err != nil {
 		return err
 	}
@@ -246,8 +281,11 @@ func (s *Service) Update(ctx context.Context, in Input) error {
 	if err != nil {
 		return err
 	}
+	if old.Type == TypeS3 {
+		return s.updateS3(ctx, in, old)
+	}
 	in.Method = old.Config["method"] // the way of connecting cannot change; add a new PaaS for that
-	p, cfg, err := s.build(in, old)
+	p, cfg, err := s.buildKube(in, old)
 	if err != nil {
 		return err
 	}
@@ -255,8 +293,34 @@ func (s *Service) Update(ctx context.Context, in Input) error {
 	return s.Store.UpdatePaas(ctx, p)
 }
 
-// Delete forgets a cluster. The cluster itself is never touched.
-func (s *Service) Delete(ctx context.Context, contextName, name string) error {
+// Delete removes a PaaS. A cluster is only forgotten (never touched), and not
+// while a service is installed on it. An installed S3 is uninstalled first;
+// with force the record goes even when that fails, and the cluster is left alone.
+func (s *Service) Delete(ctx context.Context, contextName, name string, force bool) error {
+	p, err := s.Store.GetPaas(ctx, contextName, name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case p.Type == TypeKubernetes:
+		all, err := s.Store.ListPaas(ctx, contextName)
+		if err != nil {
+			return err
+		}
+		var users []string
+		for _, o := range all {
+			if o.Type == TypeS3 && o.Config["mode"] == Install && strings.EqualFold(o.Config["cluster"], p.Name) {
+				users = append(users, o.Name)
+			}
+		}
+		if len(users) > 0 {
+			return invalid("%s still hosts %s; delete those first (the cluster would otherwise be left with services nobody can remove)", p.Name, strings.Join(users, ", "))
+		}
+	case p.Type == TypeS3 && p.Config["mode"] == Install:
+		if err := s.uninstallS3(ctx, p, force); err != nil {
+			return err
+		}
+	}
 	return s.Store.DeletePaas(ctx, contextName, name)
 }
 
@@ -266,6 +330,9 @@ func (s *Service) Config(ctx context.Context, contextName, name string) (*rest.C
 	p, err := s.Store.GetPaas(ctx, contextName, name)
 	if err != nil {
 		return nil, err
+	}
+	if p.Type != TypeKubernetes {
+		return nil, invalid("%q is not a Kubernetes PaaS", name)
 	}
 	b, err := s.open(p)
 	if err != nil {
