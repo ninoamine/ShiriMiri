@@ -55,7 +55,6 @@ registry-config.json
 
 # Local data and logs
 *.log
-*.sql
 *.dump
 *.rdb
 *.sqlite
