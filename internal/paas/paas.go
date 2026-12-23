@@ -128,12 +128,6 @@ func validateSource(kind, ref string) error {
 	if !strings.HasPrefix(ref, prefix) || len(ref) == len(prefix) {
 		return invalid("a %s source must start with %s", strings.ToUpper(kind), prefix)
 	}
-	if kind == "oci" {
-		last := ref[strings.LastIndex(ref, "/")+1:]
-		if !strings.Contains(last, ":") {
-			return invalid("an OCI source needs a version tag, e.g. oci://host/repo/chart:1.2.3")
-		}
-	}
 	return nil
 }
 

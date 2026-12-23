@@ -35,7 +35,7 @@
 <option value="oci" {{if eq (index .Form "source_kind") "oci"}}selected{{end}}>OCI registry</option>
 <option value="s3" {{if eq (index .Form "source_kind") "s3"}}selected{{end}}>S3</option></select>
 <label for="su">Source URL</label><input id="su" name="source_url" type="text" value="{{if index .Form "source_url"}}{{index .Form "source_url"}}{{else}}{{.DefChart}}{{end}}">
-<p class="hint">oci://host/repo/chart:1.2.3, git+https://host/org/repo.git?ref=v1&amp;path=chart or s3://bucket/chart.tgz. Prefilled with the official Garage chart.</p>
+<p class="hint">oci://host/repo/chart[:1.2.3] (no tag = newest), git+https://host/org/repo.git?ref=v1&amp;path=chart or s3://bucket/chart.tgz. Prefilled with the official Garage chart.</p>
 <label for="se">S3 endpoint <span class="hint">(S3 source only)</span></label><input id="se" name="source_endpoint" type="text" value="{{index .Form "source_endpoint"}}" placeholder="https://s3.example.com">
 <label for="cu">Source user / access key <span class="hint">(optional)</span></label><input id="cu" name="cred_user" type="text" autocomplete="off" value="{{index .Form "cred_user"}}">
 <label for="cs">Source password / token / secret key <span class="hint">(optional)</span></label><input id="cs" name="cred_secret" type="password" autocomplete="new-password">

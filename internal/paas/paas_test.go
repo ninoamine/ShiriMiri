@@ -98,7 +98,6 @@ func TestValidation(t *testing.T) {
 		{Context: "dev", Name: "ok", Mode: Connect, Endpoint: "https://x", Secret: "b"},
 		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "git+https://x"},
 		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "oci://r/c", CredUser: "u"},
-		{Context: "dev", Name: "ok", Mode: Install, SourceKind: "oci", SourceURL: "oci://git.deuxfleurs.fr/deuxfleurs/charts/garage"},
 		{Context: "bad-", Name: "ok", Mode: Install, SourceKind: "git", SourceURL: "git+https://x/y.git"},
 	}
 	for i, in := range bad {

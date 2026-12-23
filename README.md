@@ -11,7 +11,7 @@ shirimiri install <release> --chart <ref> [--namespace ns] [--context ctx]
 shirimiri cache clear        # empties the Valkey chart cache
 ```
 
-- **Chart sources:** local path, `oci://host/repo/chart:1.2.3`,
+- **Chart sources:** local path, `oci://host/repo/chart:1.2.3` (the tag is optional: the newest version is used),
   `git+https://host/org/repo.git?ref=v1&path=charts/app`, `s3://bucket/key.tgz`
   (use `--s3-endpoint`, `--s3-insecure` for MinIO; credentials from the usual
   `AWS_*` environment variables), `https://.../chart.tgz`.
@@ -76,7 +76,7 @@ Inside a context, the **PaaS** entry in the left menu lists that context's platf
 - **Connect to an existing S3:** endpoint URL, region, access key and secret key. Works with AWS S3 and compatible services (MinIO, Dell ECS, Garage…). The connection is tested on save (a bucket listing); the PaaS is kept with the status `connected` or `unreachable`.
 - **Install in Kubernetes (Garage):** a chart source from OCI, git or S3 with optional credentials, prefilled with the official Garage chart. It is installed into namespace `shirimiri-<context>` (created if missing) as release `garage-<name>`, in the background, with status `installing`, `installed` or `failed`. Setting up Garage's layout, keys and buckets is not automated yet.
 
-The Garage chart is only published in its git repository (there is no OCI chart), so the default is a pinned tag: `git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage`. OCI sources need a version tag.
+Garage's chart is published both in git and as an OCI artifact. The default is the git source pinned to a tag: `git+https://git.deuxfleurs.fr/Deuxfleurs/garage.git?ref=v2.6.0&path=script/helm/garage`. The OCI one, `oci://git.deuxfleurs.fr/deuxfleurs/charts/garage`, also works; without a `:tag` the newest semantic version is used, as `helm install oci://...` does.
 
 **Docker Compose with Docker Desktop's Kubernetes:** its kubeconfig names the API server `https://127.0.0.1:6443`, which inside the container is the container itself. Set `SHIRIMIRI_KUBE_SERVER=https://kubernetes.docker.internal:6443` (its certificate is valid for that name; TLS stays verified). Also set `SHIRIMIRI_SECRET_KEY` before saving credentials.
 
