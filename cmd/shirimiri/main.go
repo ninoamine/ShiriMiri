@@ -8,6 +8,8 @@ import (
 	"github.com/ninoamine/shirimiri/internal/contexts"
 	"github.com/ninoamine/shirimiri/internal/engine"
 	"github.com/ninoamine/shirimiri/internal/kv"
+	"github.com/ninoamine/shirimiri/internal/paas"
+	"github.com/ninoamine/shirimiri/internal/secrets"
 	"github.com/ninoamine/shirimiri/internal/server"
 	"github.com/ninoamine/shirimiri/internal/store"
 	"github.com/ninoamine/shirimiri/internal/web"
@@ -167,7 +169,19 @@ func serve(c *cache.Cache, valkey *kv.Valkey) error {
 	if err != nil {
 		return err
 	}
-	ui := web.New(db, cs).Handler()
+	box, err := secrets.New(os.Getenv("SHIRIMIRI_SECRET_KEY"))
+	if err != nil {
+		return err
+	}
+	if box == nil {
+		log.Printf("SHIRIMIRI_SECRET_KEY is not set: PaaS credentials cannot be stored (installs without credentials still work)")
+	}
+	ps := paas.New(db, box, e)
+	ps.Logf = log.Printf
+	if err := ps.Recover(context.Background()); err != nil {
+		return err
+	}
+	ui := web.New(db, cs, ps).Handler()
 	top := http.NewServeMux()
 	top.Handle("/v1/", h)
 	top.Handle("/healthz", h)

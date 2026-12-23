@@ -15,6 +15,7 @@ type Memory struct {
 	users    []User
 	sessions map[string]int64
 	settings map[string]string
+	paas     []Paas
 	Reads    int // number of ListContexts/GetContext calls, to prove cache hits
 }
 
@@ -151,5 +152,82 @@ func (m *Memory) SetSetting(_ context.Context, k, v string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.settings[k] = v
+	return nil
+}
+
+func (m *Memory) ListPaas(_ context.Context, c string) ([]Paas, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Paas{}
+	for _, p := range m.paas {
+		if strings.EqualFold(p.Context, c) {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
+}
+
+func (m *Memory) find(c, n string) int {
+	for i, p := range m.paas {
+		if strings.EqualFold(p.Context, c) && strings.EqualFold(p.Name, n) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Memory) GetPaas(_ context.Context, c, n string) (*Paas, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i := m.find(c, n); i >= 0 {
+		p := m.paas[i]
+		return &p, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (m *Memory) CreatePaas(_ context.Context, p Paas) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.find(p.Context, p.Name) >= 0 {
+		return ErrExists
+	}
+	p.ID, p.CreatedAt, p.UpdatedAt = int64(len(m.paas)+1), time.Now(), time.Now()
+	m.paas = append(m.paas, p)
+	return nil
+}
+
+func (m *Memory) UpdatePaas(_ context.Context, p Paas) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.find(p.Context, p.Name)
+	if i < 0 {
+		return ErrNotFound
+	}
+	p.ID, p.CreatedAt, p.UpdatedAt = m.paas[i].ID, m.paas[i].CreatedAt, time.Now()
+	m.paas[i] = p
+	return nil
+}
+
+func (m *Memory) DeletePaas(_ context.Context, c, n string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.find(c, n)
+	if i < 0 {
+		return ErrNotFound
+	}
+	m.paas = append(m.paas[:i], m.paas[i+1:]...)
+	return nil
+}
+
+func (m *Memory) InterruptedPaas(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.paas {
+		if m.paas[i].Status == "installing" {
+			m.paas[i].Status = "failed"
+		}
+	}
 	return nil
 }

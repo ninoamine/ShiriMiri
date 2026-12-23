@@ -66,6 +66,16 @@ Contexts, users and sessions live in PostgreSQL (migrations run at startup). Con
 | `SHIRIMIRI_VALKEY_ADDR` | Valkey `host:port` (required for `serve`; the server still runs if it is unreachable) |
 | `SHIRIMIRI_VALKEY_PASSWORD` | Valkey password, if any |
 | `SHIRIMIRI_CACHE_TTL` | Initial cache lifetime, a Go duration (default `5m`) |
+| `SHIRIMIRI_SECRET_KEY` | Passphrase (16+ characters) that encrypts stored PaaS credentials (AES-256-GCM). Without it, credentials cannot be saved |
+
+## PaaS
+
+Inside a context, the **PaaS** entry in the left menu lists that context's platform services (empty at first). **Add** opens a dialog; S3 is the only type so far, with two ways to add it:
+
+- **Connect to an existing S3:** endpoint URL, region, access key and secret key. Works with AWS S3 and compatible services (MinIO, Dell ECS, Garage…). The connection is tested on save (a bucket listing); the PaaS is kept with the status `connected` or `unreachable`.
+- **Install in Kubernetes (Garage):** a chart source from OCI, git or S3 with optional credentials, prefilled with the official Garage chart. It is installed into namespace `shirimiri-<context>` (created if missing) as release `garage-<name>`, in the background, with status `installing`, `installed` or `failed`. Setting up Garage's layout, keys and buckets is not automated yet.
+
+Secrets are encrypted in PostgreSQL and never shown again; leave a secret field empty when editing to keep it. Deleting an installed PaaS uninstalls its release first. A context that still has PaaS cannot be deleted.
 
 ## Private sources
 

@@ -47,6 +47,8 @@ type Auth struct {
 	OCIHost   string // registry host the credentials apply to
 	OCIUser   string
 	OCIPass   string
+	S3Access  string // static S3 credentials; when empty the usual AWS_*/MINIO_* env chain is used
+	S3Secret  string
 }
 
 // AuthFromEnv reads SHIRIMIRI_GIT_HOST, SHIRIMIRI_GIT_TOKEN, SHIRIMIRI_GIT_SSH_KEY,
@@ -219,6 +221,9 @@ func resolveS3(ctx context.Context, ref string, o Options) (string, error) {
 		creds := credentials.NewChainCredentials([]credentials.Provider{
 			&credentials.EnvAWS{}, &credentials.EnvMinio{}, &credentials.IAM{},
 		})
+		if o.Auth.S3Access != "" {
+			creds = credentials.NewStaticV4(o.Auth.S3Access, o.Auth.S3Secret, "")
+		}
 		c, err := minio.New(endpoint, &minio.Options{Creds: creds, Secure: !o.S3Insecure, Region: o.S3Region})
 		if err != nil {
 			return err

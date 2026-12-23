@@ -29,6 +29,25 @@ type Context struct {
 	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
+// Paas is one platform service (an S3 store today) that belongs to a context.
+// It is either connected (an existing service) or installed in Kubernetes.
+// Config holds non-secret settings; Secret is the encrypted credential blob.
+type Paas struct {
+	ID        int64
+	Context   string
+	Name      string
+	Type      string // "s3"
+	Mode      string // "connect" | "install"
+	Config    map[string]string
+	Secret    []byte
+	Status    string // connected | unreachable | installing | installed | failed
+	Message   string
+	Namespace string
+	Release   string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type User struct {
 	ID   int64
 	Name string
@@ -42,6 +61,14 @@ type Store interface {
 	CreateContext(ctx context.Context, c Context) error
 	UpdateContext(ctx context.Context, c Context) error
 	DeleteContext(ctx context.Context, name string) error
+
+	ListPaas(ctx context.Context, contextName string) ([]Paas, error)
+	GetPaas(ctx context.Context, contextName, name string) (*Paas, error)
+	CreatePaas(ctx context.Context, p Paas) error
+	UpdatePaas(ctx context.Context, p Paas) error // by context+name; keeps ID and CreatedAt
+	DeletePaas(ctx context.Context, contextName, name string) error
+	// InterruptedPaas marks every "installing" row failed (the server restarted mid-install).
+	InterruptedPaas(ctx context.Context) error
 
 	// CreateFirstUser inserts a user only while the users table is empty.
 	CreateFirstUser(ctx context.Context, name, hash string) error
@@ -265,5 +292,77 @@ func (p *PG) GetSetting(ctx context.Context, key string) (string, bool, error) {
 
 func (p *PG) SetSetting(ctx context.Context, key, value string) error {
 	_, err := p.pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, key, value)
+	return err
+}
+
+const paasCols = `id, context, name, type, mode, config, secret, status, message, namespace, release, created_at, updated_at`
+
+func scanPaas(r pgx.Row) (*Paas, error) {
+	var p Paas
+	if err := r.Scan(&p.ID, &p.Context, &p.Name, &p.Type, &p.Mode, &p.Config, &p.Secret, &p.Status, &p.Message,
+		&p.Namespace, &p.Release, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if p.Config == nil {
+		p.Config = map[string]string{}
+	}
+	return &p, nil
+}
+
+func (p *PG) ListPaas(ctx context.Context, contextName string) ([]Paas, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) ORDER BY lower(name)`, contextName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Paas{}
+	for rows.Next() {
+		x, err := scanPaas(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *x)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) GetPaas(ctx context.Context, contextName, name string) (*Paas, error) {
+	x, err := scanPaas(p.pool.QueryRow(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return x, err
+}
+
+func (p *PG) CreatePaas(ctx context.Context, x Paas) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO paas (context, name, type, mode, config, secret, status, message, namespace, release)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		x.Context, x.Name, x.Type, x.Mode, x.Config, x.Secret, x.Status, x.Message, x.Namespace, x.Release)
+	if isUnique(err) {
+		return ErrExists
+	}
+	return err
+}
+
+func (p *PG) UpdatePaas(ctx context.Context, x Paas) error {
+	t, err := p.pool.Exec(ctx, `UPDATE paas SET config=$3, secret=$4, status=$5, message=$6, namespace=$7, release=$8, updated_at=now()
+		WHERE lower(context)=lower($1) AND lower(name)=lower($2)`,
+		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message, x.Namespace, x.Release)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (p *PG) DeletePaas(ctx context.Context, contextName, name string) error {
+	t, err := p.pool.Exec(ctx, `DELETE FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (p *PG) InterruptedPaas(ctx context.Context) error {
+	_, err := p.pool.Exec(ctx, `UPDATE paas SET status='failed', message='interrupted by a server restart; delete and add it again', updated_at=now() WHERE status='installing'`)
 	return err
 }

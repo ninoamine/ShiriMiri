@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/ninoamine/shirimiri/internal/contexts"
+	"github.com/ninoamine/shirimiri/internal/paas"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
 
@@ -36,14 +37,15 @@ const (
 type UI struct {
 	Store    store.Store
 	Contexts *contexts.Service
+	Paas     *paas.Service
 	pages    map[string]*template.Template
 	static   http.Handler
 }
 
 type ctxKey struct{}
 
-func New(s store.Store, c *contexts.Service) *UI {
-	u := &UI{Store: s, Contexts: c, pages: map[string]*template.Template{}}
+func New(s store.Store, c *contexts.Service, p *paas.Service) *UI {
+	u := &UI{Store: s, Contexts: c, Paas: p, pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
 		"ttlSeconds": func(d time.Duration) int { return int(d / time.Second) },
 		"labels": func(m map[string]string) string {
@@ -53,10 +55,11 @@ func New(s store.Store, c *contexts.Service) *UI {
 			}
 			return b.String()
 		},
-		"sorted": sortedKeys,
-		"ago":    ago,
+		"sorted":      sortedKeys,
+		"ago":         ago,
+		"statusClass": statusClass,
 	}
-	for _, p := range []string{"login", "setup", "contexts", "context", "settings"} {
+	for _, p := range []string{"login", "setup", "contexts", "context", "settings", "paas", "paas_edit"} {
 		u.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/"+p+".html"))
 	}
 	u.static = http.FileServerFS(assets)
@@ -86,6 +89,11 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{name}", u.authed(u.detail))
 	mux.HandleFunc("POST /c/{name}", u.authed(u.update))
 	mux.HandleFunc("POST /c/{name}/delete", u.authed(u.remove))
+	mux.HandleFunc("GET /c/{name}/paas", u.authed(u.paasList))
+	mux.HandleFunc("POST /c/{name}/paas", u.authed(u.paasCreate))
+	mux.HandleFunc("GET /c/{name}/paas/{paas}", u.authed(u.paasEdit))
+	mux.HandleFunc("POST /c/{name}/paas/{paas}", u.authed(u.paasUpdate))
+	mux.HandleFunc("POST /c/{name}/paas/{paas}/delete", u.authed(u.paasDelete))
 	mux.HandleFunc("GET /settings/general", u.authed(u.settings))
 	mux.HandleFunc("POST /settings/general", u.authed(u.saveSettings))
 	mux.HandleFunc("POST /cache/refresh", u.authed(u.refresh))
@@ -120,6 +128,10 @@ type view struct {
 	Current   string // selected context name
 	Contexts  []store.Context
 	Context   *store.Context
+	Paas      []store.Paas
+	One       *store.Paas
+	DefChart  string
+	KeyOK     bool
 	Msg, Err  string
 	CacheUp   bool
 	TTL       time.Duration

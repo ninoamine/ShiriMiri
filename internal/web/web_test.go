@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ninoamine/shirimiri/internal/contexts"
 	"github.com/ninoamine/shirimiri/internal/kv"
+	"github.com/ninoamine/shirimiri/internal/paas"
 	"github.com/ninoamine/shirimiri/internal/store"
 )
 
@@ -49,7 +51,7 @@ func (c *client) do(method, path string, form url.Values, hdr ...string) *httpte
 
 func newClient(t *testing.T) (*client, *store.Memory, *kv.Memory) {
 	db, k := store.NewMemory(), kv.NewMemory()
-	return &client{t: t, h: New(db, contexts.New(db, k)).Handler()}, db, k
+	return &client{t: t, h: New(db, contexts.New(db, k), paas.New(db, nil, nil)).Handler()}, db, k
 }
 
 func loc(w *httptest.ResponseRecorder) string { return w.Header().Get("Location") }
@@ -181,5 +183,45 @@ func TestSettingsAndRefresh(t *testing.T) {
 	}
 	if w := c.do("GET", "/settings/contexts", nil); w.Code != 200 {
 		t.Errorf("UI broke with Valkey down: %d", w.Code)
+	}
+}
+
+func TestPaasPagesAndContextDeleteGuard(t *testing.T) {
+	db, k := store.NewMemory(), kv.NewMemory()
+	ps := paas.New(db, nil, nil)
+	ps.Check = func(context.Context, string, string, string, string, bool) error { return nil }
+	c := &client{t: t, h: New(db, contexts.New(db, k), ps).Handler()}
+	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
+	c.do("POST", "/settings/contexts", url.Values{"name": {"dev"}, "color": {"#112233"}})
+
+	w := c.do("GET", "/c/dev/paas", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No PaaS in this context yet") || !strings.Contains(w.Body.String(), `href="/c/dev/paas"`) {
+		t.Fatalf("empty list: %d %s", w.Code, w.Body.String())
+	}
+	// Without SHIRIMIRI_SECRET_KEY, connecting is refused and the dialog re-opens.
+	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"s"}, "mode": {"connect"}, "endpoint": {"https://s3.example.com"}, "access_key": {"a"}, "secret_key": {"b"}})
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "SHIRIMIRI_SECRET_KEY") || !strings.Contains(w.Body.String(), "<dialog id=\"add\" open>") {
+		t.Fatalf("no key: %d", w.Code)
+	}
+	// An install without credentials works without a key (no installer: it ends failed).
+	ps.Sync = true
+	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"g"}, "mode": {"install"}, "source_kind": {"git"}, "source_url": {paas.DefaultGarageChart}})
+	if w.Code != 303 {
+		t.Fatalf("install: %d %s", w.Code, w.Body.String())
+	}
+	w = c.do("GET", "/c/dev/paas", nil)
+	if !strings.Contains(w.Body.String(), "shirimiri-dev") {
+		t.Fatalf("list: %s", w.Body.String())
+	}
+	if w = c.do("GET", "/c/dev/paas/g", nil); w.Code != 200 {
+		t.Fatalf("edit page: %d", w.Code)
+	}
+	// A context that still has a PaaS cannot be deleted.
+	w = c.do("POST", "/c/dev/delete", nil)
+	if !strings.Contains(loc(w), "PaaS") {
+		t.Fatalf("delete guard: %s", loc(w))
+	}
+	if w = c.do("POST", "/c/dev/paas/g/delete", nil); !strings.Contains(loc(w), "msg=") && !strings.Contains(loc(w), "err=") {
+		t.Fatalf("delete: %s", loc(w))
 	}
 }
