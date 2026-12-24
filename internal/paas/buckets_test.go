@@ -1,8 +1,12 @@
 package paas
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"github.com/ninoamine/shirimiri/internal/engine"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -148,5 +152,56 @@ func TestBucketsOnInstalledNeedAccessKey(t *testing.T) {
 	}
 	if _, err := s.ListBuckets(ctx, "dev", "g"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInstallValuesAndSecretValues(t *testing.T) {
+	s, db, f := newS3Svc(t)
+	addCluster(t, s, "k")
+	ctx := context.Background()
+	var plain, secrets string
+	f.onInstall = func(r engine.Request) {
+		for _, v := range r.Values {
+			b, _ := os.ReadFile(v)
+			if strings.HasSuffix(v, "values.yaml") {
+				plain = string(b)
+			} else {
+				secrets = string(b)
+			}
+		}
+	}
+	in := Input{Context: "dev", Name: "g", Type: TypeS3, Mode: Install, Cluster: "k", SourceKind: "git", SourceURL: DefaultGarageChart,
+		Values: "garage:\n  replicationFactor: 1", SecretValues: "garage.key=sup3rs3cret\nother=zzzz"}
+	if err := s.Create(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain, "replicationFactor") || !strings.Contains(secrets, "sup3rs3cret") || !strings.Contains(secrets, "key:") {
+		t.Fatalf("plain %q secrets %q", plain, secrets)
+	}
+	p, _ := db.GetPaas(ctx, "dev", TypeS3, "g")
+	if bytes.Contains(p.Secret, []byte("sup3rs3cret")) || p.Config["secret_value_paths"] != "garage.key,other" {
+		t.Fatalf("stored badly: %v", p.Config)
+	}
+	for _, v := range p.Config {
+		if strings.Contains(v, "sup3rs3cret") {
+			t.Fatal("secret in config")
+		}
+	}
+	if files, _ := filepath.Glob(os.TempDir() + "/shirimiri-values-*"); len(files) != 0 {
+		t.Fatalf("temp files left: %v", files)
+	}
+	// edit: keep the others, remove one, change values; an error does not leak the secret
+	in.Values, in.SecretValues = "garage:\n  replicationFactor: 3", "other="
+	f.err = errors.New("render failed near sup3rs3cret")
+	if err := s.Update(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = db.GetPaas(ctx, "dev", TypeS3, "g")
+	if p.Config["secret_value_paths"] != "garage.key" || strings.Contains(p.Message, "sup3rs3cret") || !strings.Contains(p.Message, "***") {
+		t.Fatalf("after edit: %v %q", p.Config, p.Message)
+	}
+	in.Values = "a: [b"
+	if err := s.Update(ctx, in); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad yaml: %v", err)
 	}
 }

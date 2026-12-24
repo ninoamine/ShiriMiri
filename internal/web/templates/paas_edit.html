@@ -17,6 +17,9 @@
 <label for="rg">Region</label><input id="rg" name="region" type="text" value="{{if .Form}}{{index .Form "region"}}{{else}}{{index .One.Config "region"}}{{end}}" placeholder="garage">
 <label for="ak">Access key</label><input id="ak" name="access_key" type="text" autocomplete="off" value="{{if .Form}}{{index .Form "access_key"}}{{else}}{{index .One.Config "access_key"}}{{end}}">
 <label for="sk">Secret key</label><input id="sk" name="secret_key" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one">
+<label for="cv">Chart values <span class="hint">(YAML)</span></label><textarea id="cv" name="values" spellcheck="false">{{if .Form}}{{index .Form "values"}}{{else}}{{index .One.Config "values"}}{{end}}</textarea>
+<label for="sv">Secret values <span class="hint">(path=value per line; <code>path=</code> removes one)</span></label><textarea id="sv" name="secret_values" spellcheck="false" autocomplete="off" placeholder="leave empty to keep the stored ones"></textarea>
+{{with index .One.Config "secret_value_paths"}}<p class="hint">Stored secret values: <code>{{.}}</code></p>{{end}}
 <label for="sks">Chart source</label><select id="sks" name="source_kind"><option value="git" {{if eq $k "git"}}selected{{end}}>Git</option><option value="oci" {{if eq $k "oci"}}selected{{end}}>OCI registry</option><option value="s3" {{if eq $k "s3"}}selected{{end}}>S3</option></select>
 <label for="su">Source URL</label><input id="su" name="source_url" type="text" value="{{index .One.Config "source_url"}}">
 <label for="se">S3 endpoint <span class="hint">(S3 source only)</span></label><input id="se" name="source_endpoint" type="text" value="{{index .One.Config "source_endpoint"}}">

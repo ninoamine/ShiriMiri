@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"sigs.k8s.io/yaml"
 
 	"github.com/ninoamine/shirimiri/internal/apply"
 	"github.com/ninoamine/shirimiri/internal/engine"
@@ -128,6 +133,15 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 		if in.SourceKind != "git" && (user != "" || secret != "") && (user == "" || (secret == "" && old == nil)) {
 			return p, "", invalid("give both the user (access key) and the secret, or leave both empty")
 		}
+		vals := strings.TrimSpace(in.Values)
+		if len(vals) > maxValues {
+			return p, "", invalid("the chart values are too large")
+		}
+		var parsed map[string]any
+		if err := yaml.Unmarshal([]byte(vals), &parsed); err != nil {
+			return p, "", invalid("the chart values are not valid YAML: %v", err)
+		}
+		p.Config["values"] = vals
 		cname := in.Cluster
 		if old != nil {
 			cname = old.Config["cluster"] // moving to another cluster means deleting and adding again
@@ -161,6 +175,29 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 	blob := secretBlob{Secret: secret}
 	if p.Config["mode"] == Install {
 		blob.S3Secret = in.SecretKey
+		if blob.SecretValues, err = parseSecretValues(in.SecretValues); err != nil {
+			return p, "", err
+		}
+		if old != nil && len(old.Secret) > 0 {
+			if prev, err := s.open(old); err == nil {
+				for k, v := range prev.SecretValues { // paths not mentioned are kept
+					if _, ok := blob.SecretValues[k]; !ok {
+						blob.SecretValues[k] = v
+					}
+				}
+			}
+		}
+		for k, v := range blob.SecretValues {
+			if v == "" { // "path=" removes it
+				delete(blob.SecretValues, k)
+			}
+		}
+		paths := make([]string, 0, len(blob.SecretValues))
+		for k := range blob.SecretValues {
+			paths = append(paths, k)
+		}
+		sort.Strings(paths)
+		p.Config["secret_value_paths"] = strings.Join(paths, ",")
 		if old != nil && (secret == "" || in.SecretKey == "") && len(old.Secret) > 0 { // blank keeps what is stored
 			prev, err := s.open(old)
 			if err != nil {
@@ -173,7 +210,7 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 				blob.S3Secret = prev.S3Secret
 			}
 		}
-		if blob.Secret == "" && blob.S3Secret == "" {
+		if blob.Secret == "" && blob.S3Secret == "" && len(blob.SecretValues) == 0 {
 			return p, secret, nil
 		}
 		p.Secret, err = s.seal(in.Context, p.Name, blob)
@@ -281,8 +318,8 @@ func (s *Service) startInstall(p store.Paas, secret string, force bool) {
 		defer cancel()
 		status, msg := StatusInstalled, ""
 		if err := s.install(ctx, p, secret, force); err != nil {
-			status, msg = StatusFailed, err.Error()
-			s.logf("paas %s/%s install: %v", p.Context, p.Name, err)
+			status, msg = StatusFailed, s.scrub(p, err.Error())
+			s.logf("paas %s/%s install: %s", p.Context, p.Name, msg)
 		}
 		cur, err := s.Store.GetPaas(ctx, p.Context, p.Type, p.Name)
 		if err != nil { // deleted meanwhile
@@ -311,6 +348,12 @@ func (s *Service) install(ctx context.Context, p store.Paas, secret string, forc
 	req := engine.Request{Release: p.Config["release"], Chart: p.Config["source_url"], Namespace: p.Config["namespace"],
 		CreateNamespace: true, Force: force, Refresh: force, Cluster: cfg,
 		Set: []string{"garage.singleNode=true"}} // Garage then lays out its storage itself
+	files, cleanup, err := s.valueFiles(p)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	req.Values = files
 	user := p.Config["cred_user"]
 	switch p.Config["source_kind"] {
 	case "oci":
@@ -362,4 +405,102 @@ func CheckS3(ctx context.Context, endpoint, region, access, secret string, pathS
 		return err
 	}
 	return nil
+}
+
+const maxValues = 16 << 10
+
+var valuePathRe = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
+// parseSecretValues reads lines of path=value. An empty value removes the path.
+func parseSecretValues(raw string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		path, val, ok := strings.Cut(line, "=")
+		path = strings.TrimSpace(path)
+		if !ok || !valuePathRe.MatchString(path) {
+			return nil, invalid("a secret value is written path=value, for example garage.key=abc (the path is not echoed back here, it may hold what you typed)")
+		}
+		out[path] = val
+		if len(out) > 50 {
+			return nil, invalid("at most 50 secret values")
+		}
+	}
+	return out, nil
+}
+
+// valueFiles writes the plain values and then the secret ones (which win) to
+// private temporary files for the installer, and returns how to remove them.
+func (s *Service) valueFiles(p store.Paas) ([]string, func(), error) {
+	dir, err := os.MkdirTemp("", "shirimiri-values-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	var files []string
+	write := func(name string, data []byte) error {
+		f := filepath.Join(dir, name)
+		files = append(files, f)
+		return os.WriteFile(f, data, 0o600)
+	}
+	if v := strings.TrimSpace(p.Config["values"]); v != "" {
+		if err := write("values.yaml", []byte(v)); err != nil {
+			cleanup()
+			return nil, func() {}, err
+		}
+	}
+	if len(p.Secret) > 0 {
+		b, err := s.open(&p)
+		if err != nil {
+			cleanup()
+			return nil, func() {}, err
+		}
+		if len(b.SecretValues) > 0 {
+			tree := map[string]any{}
+			for path, val := range b.SecretValues {
+				node := tree
+				parts := strings.Split(path, ".")
+				for _, k := range parts[:len(parts)-1] {
+					next, ok := node[k].(map[string]any)
+					if !ok {
+						next = map[string]any{}
+						node[k] = next
+					}
+					node = next
+				}
+				node[parts[len(parts)-1]] = val
+			}
+			raw, _ := yaml.Marshal(tree)
+			if err := write("secrets.yaml", raw); err != nil {
+				cleanup()
+				return nil, func() {}, err
+			}
+		}
+	}
+	return files, cleanup, nil
+}
+
+// scrub removes stored secret values from a message before it is kept or shown.
+func (s *Service) scrub(p store.Paas, msg string) string {
+	if len(p.Secret) == 0 {
+		return msg
+	}
+	b, err := s.open(&p)
+	if err != nil {
+		return msg
+	}
+	for _, v := range b.SecretValues {
+		if len(v) >= 3 {
+			msg = strings.ReplaceAll(msg, v, "***")
+		}
+	}
+	for _, v := range []string{b.Secret, b.S3Secret} {
+		if len(v) >= 3 {
+			msg = strings.ReplaceAll(msg, v, "***")
+		}
+	}
+	return msg
 }

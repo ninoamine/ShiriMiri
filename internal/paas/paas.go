@@ -78,18 +78,20 @@ type Input struct {
 	Type    string
 
 	// S3 (Type "s3")
-	Mode       string // connect | install
-	Endpoint   string // connect: URL of the S3 service
-	Region     string
-	Access     string
-	SecretKey  string
-	PathStyle  string // "", "path" or "virtual"
-	Cluster    string // install: name of a Kubernetes PaaS of this context
-	SourceKind string // install: oci | git | s3
-	SourceURL  string
-	SourceEP   string // only for an s3 source
-	CredUser   string
-	CredSecret string
+	Mode         string // connect | install
+	Endpoint     string // connect: URL of the S3 service
+	Region       string
+	Access       string
+	SecretKey    string
+	PathStyle    string // "", "path" or "virtual"
+	Cluster      string // install: name of a Kubernetes PaaS of this context
+	SourceKind   string // install: oci | git | s3
+	SourceURL    string
+	SourceEP     string // only for an s3 source
+	CredUser     string
+	CredSecret   string
+	Values       string // install: chart values, YAML
+	SecretValues string // install: lines of path=value, stored encrypted
 
 	// Kubernetes
 	Method     string // kubeconfig | token
@@ -107,11 +109,12 @@ func invalid(f string, a ...any) error {
 // secretBlob is what gets encrypted. The CA certificate is public but is kept
 // here so a stored configuration is one unit.
 type secretBlob struct {
-	Secret     string `json:"secret,omitempty"`    // S3 secret key (connect) or chart source credential (install)
-	S3Secret   string `json:"s3_secret,omitempty"` // install: secret key of the installed service, entered by hand
-	Kubeconfig string `json:"kubeconfig,omitempty"`
-	Token      string `json:"token,omitempty"`
-	CA         string `json:"ca,omitempty"`
+	Secret       string            `json:"secret,omitempty"`        // S3 secret key (connect) or chart source credential (install)
+	SecretValues map[string]string `json:"secret_values,omitempty"` // install: chart values that are secret, by dotted path
+	S3Secret     string            `json:"s3_secret,omitempty"`     // install: secret key of the installed service, entered by hand
+	Kubeconfig   string            `json:"kubeconfig,omitempty"`
+	Token        string            `json:"token,omitempty"`
+	CA           string            `json:"ca,omitempty"`
 }
 
 func aad(ctxName, name string) string { return strings.ToLower(ctxName) + "/" + strings.ToLower(name) }
