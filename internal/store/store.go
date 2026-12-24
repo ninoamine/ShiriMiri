@@ -60,10 +60,10 @@ type Store interface {
 	DeleteContext(ctx context.Context, name string) error
 
 	ListPaas(ctx context.Context, contextName string) ([]Paas, error)
-	GetPaas(ctx context.Context, contextName, name string) (*Paas, error)
+	GetPaas(ctx context.Context, contextName, typ, name string) (*Paas, error)
 	CreatePaas(ctx context.Context, p Paas) error
-	UpdatePaas(ctx context.Context, p Paas) error // by context+name; keeps ID and CreatedAt
-	DeletePaas(ctx context.Context, contextName, name string) error
+	UpdatePaas(ctx context.Context, p Paas) error // by context+type+name; keeps ID and CreatedAt
+	DeletePaas(ctx context.Context, contextName, typ, name string) error
 	// InterruptedPaas marks every "installing" row failed (the server restarted mid-install).
 	InterruptedPaas(ctx context.Context) error
 
@@ -323,8 +323,8 @@ func (p *PG) ListPaas(ctx context.Context, contextName string) ([]Paas, error) {
 	return out, rows.Err()
 }
 
-func (p *PG) GetPaas(ctx context.Context, contextName, name string) (*Paas, error) {
-	x, err := scanPaas(p.pool.QueryRow(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name))
+func (p *PG) GetPaas(ctx context.Context, contextName, typ, name string) (*Paas, error) {
+	x, err := scanPaas(p.pool.QueryRow(ctx, `SELECT `+paasCols+` FROM paas WHERE lower(context)=lower($1) AND type=$3 AND lower(name)=lower($2)`, contextName, name, typ))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -343,16 +343,16 @@ func (p *PG) CreatePaas(ctx context.Context, x Paas) error {
 
 func (p *PG) UpdatePaas(ctx context.Context, x Paas) error {
 	t, err := p.pool.Exec(ctx, `UPDATE paas SET config=$3, secret=$4, status=$5, message=$6, updated_at=now()
-		WHERE lower(context)=lower($1) AND lower(name)=lower($2)`,
-		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message)
+		WHERE lower(context)=lower($1) AND lower(name)=lower($2) AND type=$7`,
+		x.Context, x.Name, x.Config, x.Secret, x.Status, x.Message, x.Type)
 	if err == nil && t.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 	return err
 }
 
-func (p *PG) DeletePaas(ctx context.Context, contextName, name string) error {
-	t, err := p.pool.Exec(ctx, `DELETE FROM paas WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name)
+func (p *PG) DeletePaas(ctx context.Context, contextName, typ, name string) error {
+	t, err := p.pool.Exec(ctx, `DELETE FROM paas WHERE lower(context)=lower($1) AND type=$3 AND lower(name)=lower($2)`, contextName, name, typ)
 	if err == nil && t.RowsAffected() == 0 {
 		return ErrNotFound
 	}

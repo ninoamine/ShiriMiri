@@ -67,7 +67,7 @@ func TestS3ConnectEncryptsSecretAndChecks(t *testing.T) {
 	if got != "http://garage.local:3900|GK1|s3cr3t" {
 		t.Fatalf("check got %q", got)
 	}
-	p, _ := db.GetPaas(context.Background(), "dev", "store")
+	p, _ := db.GetPaas(context.Background(), "dev", TypeS3, "store")
 	if p.Status != StatusConnected || bytes.Contains(p.Secret, []byte("s3cr3t")) || len(p.Secret) == 0 {
 		t.Fatalf("bad row: %+v", p)
 	}
@@ -86,7 +86,7 @@ func TestS3ConnectUnreachableIsKept(t *testing.T) {
 	if err := s.Create(context.Background(), Input{Context: "dev", Name: "x", Type: TypeS3, Mode: Connect, Endpoint: "https://s3.example.com", Access: "a", SecretKey: "b"}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := db.GetPaas(context.Background(), "dev", "x"); p.Status != StatusUnreachable || !strings.Contains(p.Message, "refused") {
+	if p, _ := db.GetPaas(context.Background(), "dev", TypeS3, "x"); p.Status != StatusUnreachable || !strings.Contains(p.Message, "refused") {
 		t.Fatalf("%+v", p)
 	}
 }
@@ -133,7 +133,7 @@ func TestS3InstallUsesTheChosenClustersConnection(t *testing.T) {
 		r.Auth.GitToken != "tok" || r.Auth.GitHost != "git.deuxfleurs.fr" {
 		t.Fatalf("request: %+v auth=%+v", r, r.Auth)
 	}
-	if p, _ := db.GetPaas(ctx, "dev", "garage"); p.Status != StatusInstalled || p.Config["cluster"] != "prod" {
+	if p, _ := db.GetPaas(ctx, "dev", TypeS3, "garage"); p.Status != StatusInstalled || p.Config["cluster"] != "prod" {
 		t.Fatalf("%+v", p)
 	}
 	if err := s.Create(ctx, in); !errors.Is(err, store.ErrExists) {
@@ -149,20 +149,20 @@ func TestS3InstallUsesTheChosenClustersConnection(t *testing.T) {
 	}
 
 	// The cluster cannot be deleted while the service is installed on it.
-	if err := s.Delete(ctx, "dev", "prod", false); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "garage") {
+	if err := s.Delete(ctx, "dev", TypeKubernetes, "prod", false); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "garage") {
 		t.Fatalf("cluster delete: %v", err)
 	}
-	if err := s.Delete(ctx, "dev", "staging", false); err != nil {
+	if err := s.Delete(ctx, "dev", TypeKubernetes, "staging", false); err != nil {
 		t.Fatalf("an unused cluster can go: %v", err)
 	}
 	// Uninstall goes through the same cluster.
-	if err := s.Delete(ctx, "dev", "garage", false); err != nil {
+	if err := s.Delete(ctx, "dev", TypeS3, "garage", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.uninstall) != 1 || f.uninstall[0] != "shirimiri-dev/garage-garage" || f.uninstCfg[0] == nil || f.uninstCfg[0].Host != "https://prod.example.com:6443" {
 		t.Fatalf("uninstall %v %+v", f.uninstall, f.uninstCfg)
 	}
-	if err := s.Delete(ctx, "dev", "prod", false); err != nil {
+	if err := s.Delete(ctx, "dev", TypeKubernetes, "prod", false); err != nil {
 		t.Fatalf("cluster is free now: %v", err)
 	}
 }
@@ -176,19 +176,19 @@ func TestS3InstallFailureAndForcedDelete(t *testing.T) {
 	if err := s.Create(ctx, in); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := db.GetPaas(ctx, "dev", "g"); p.Status != StatusFailed || p.Message != "boom" {
+	if p, _ := db.GetPaas(ctx, "dev", TypeS3, "g"); p.Status != StatusFailed || p.Message != "boom" {
 		t.Fatalf("%+v", p)
 	}
-	if err := s.Delete(ctx, "dev", "g", false); err == nil {
+	if err := s.Delete(ctx, "dev", TypeS3, "g", false); err == nil {
 		t.Fatal("failed uninstall must be reported")
 	}
-	if _, err := db.GetPaas(ctx, "dev", "g"); err != nil {
+	if _, err := db.GetPaas(ctx, "dev", TypeS3, "g"); err != nil {
 		t.Fatal("row must stay so the delete can be retried")
 	}
-	if err := s.Delete(ctx, "dev", "g", true); err != nil {
+	if err := s.Delete(ctx, "dev", TypeS3, "g", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.GetPaas(ctx, "dev", "g"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := db.GetPaas(ctx, "dev", TypeS3, "g"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("forced delete must remove the row")
 	}
 }

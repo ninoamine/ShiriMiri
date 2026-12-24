@@ -50,7 +50,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 form.inline{display:inline}
 details>summary{cursor:pointer;color:var(--danger)}
 @media(max-width:760px){body{flex-direction:column}aside{width:auto;height:auto;position:static}.user{margin-top:1rem}}
-.side-label{margin-top:.2rem}aside nav .side-label{margin-top:.4rem}
+.side-label{margin-top:.2rem}aside nav .side-label{margin-top:.4rem}aside nav a.sub{padding-left:1.5rem}aside nav .side-label.sub{margin-top:.2rem;padding-left:.7rem}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:.8rem;color:var(--muted);font-weight:600}
 .pill{display:inline-block;padding:.05rem .55rem;border-radius:999px;font-size:.8rem;font-weight:600;background:#eef0f5;color:var(--muted)}
 .pill.ok{background:#dcfae6;color:var(--ok)}.pill.bad{background:#fee4e2;color:var(--danger)}.pill.busy{background:#fef0c7;color:#93370d}
@@ -62,6 +62,5 @@ dialog[open]:not(:modal){position:fixed;top:4rem;left:50%;transform:translateX(-
 fieldset.modes{border:0;padding:0;margin:.8rem 0 0}fieldset.modes legend{font-weight:600;padding:0}
 label.inline{display:flex;gap:.5rem;align-items:center;font-weight:400;margin:.3rem 0}
 .hint.err{color:var(--danger)}
-.dlg:has(#t option[value=kubernetes]:checked) .t-s3,.dlg:has(#t option[value=s3]:checked) .t-kube{display:none}
 .dlg:has(#k-kc:checked) .k-tok,.dlg:has(#k-tok:checked) .k-kc{display:none}
 .dlg:has(#s-con:checked) .s-ins,.dlg:has(#s-ins:checked) .s-con{display:none}

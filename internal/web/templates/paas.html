@@ -1,25 +1,22 @@
 {{define "head"}}{{range .Paas}}{{if eq .Status "installing"}}<meta http-equiv="refresh" content="5">{{end}}{{end}}{{end}}
-{{define "content"}}<div class="row"><h1><span class="dot" style="background:{{.Context.Color}}"></span> PaaS</h1><span class="spacer"></span>
+{{define "content"}}<div class="row"><h1><span class="dot" style="background:{{.Context.Color}}"></span> {{.PaasLabel}}</h1><span class="spacer"></span>
 <button type="button" id="add-open">Add</button></div>
-<p class="hint">Platform services of the <strong>{{.Context.Name}}</strong> context.</p>
+<p class="hint">{{.PaasLabel}} PaaS of the <strong>{{.Context.Name}}</strong> context. A name only has to be unique within this list: a Kubernetes and an S3 PaaS can share one.</p>
 {{if .Paas}}<div class="card"><table>
-<thead><tr><th>Name</th><th>Type</th><th>Where</th><th>Status</th><th></th></tr></thead><tbody>
-{{range .Paas}}<tr><td><a href="/c/{{$.Context.Name}}/paas/{{.Name}}">{{.Name}}</a></td>
-{{if eq .Type "kubernetes"}}<td>Kubernetes</td><td>{{index .Config "server"}}</td>
-{{else}}<td>S3</td><td>{{if eq (index .Config "mode") "install"}}Installed on {{index .Config "cluster"}} ({{index .Config "namespace"}}){{else}}{{index .Config "endpoint"}}{{end}}</td>{{end}}
+<thead><tr><th>Name</th><th>Where</th><th>Status</th><th></th></tr></thead><tbody>
+{{range .Paas}}<tr><td><a href="{{$.Base}}/{{.Name}}">{{.Name}}</a></td>
+{{if eq .Type "kubernetes"}}<td>{{index .Config "server"}}</td>
+{{else}}<td>{{if eq (index .Config "mode") "install"}}Installed on {{index .Config "cluster"}} ({{index .Config "namespace"}}){{else}}{{index .Config "endpoint"}}{{end}}</td>{{end}}
 <td><span class="pill {{statusClass .Status}}">{{.Status}}</span>{{if .Message}}<div class="hint">{{.Message}}</div>{{end}}</td>
-<td><a href="/c/{{$.Context.Name}}/paas/{{.Name}}">Edit</a></td></tr>{{end}}
+<td><a href="{{$.Base}}/{{.Name}}">Edit</a></td></tr>{{end}}
 </tbody></table></div>
-{{else}}<div class="card empty"><p>No PaaS in this context yet.</p><p class="hint">Use <strong>Add</strong> to connect a Kubernetes cluster first; services such as S3 can then be installed on it.</p></div>{{end}}
+{{else}}<div class="card empty"><p>No {{.PaasLabel}} PaaS in this context yet.</p>{{if eq .PaasType "kubernetes"}}<p class="hint">Use <strong>Add</strong> to connect a Kubernetes cluster first; services such as S3 can then be installed on it.</p>{{else}}<p class="hint">Use <strong>Add</strong> to connect an S3 service or install one on a Kubernetes cluster.</p>{{end}}</div>{{end}}
 
-<dialog id="add" {{if .Form}}open{{end}}><form method="post" action="/c/{{.Context.Name}}/paas" class="dlg">
-<h2>Add a PaaS</h2>
-<label for="t">Type</label><select id="t" name="type">
-<option value="kubernetes" {{if ne (index .Form "type") "s3"}}selected{{end}}>Kubernetes</option>
-<option value="s3" {{if eq (index .Form "type") "s3"}}selected{{end}}>S3</option></select>
+<dialog id="add" {{if .Form}}open{{end}}><form method="post" action="{{.Base}}" class="dlg">
+<h2>Add a {{.PaasLabel}} PaaS</h2>
 <label for="n">Name</label><input id="n" name="name" type="text" required maxlength="40" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" value="{{index .Form "name"}}" placeholder="staging">
 
-<div class="t-kube">
+{{if eq .PaasType "kubernetes"}}<div class="t-kube">
 <p class="hint">Connect an existing cluster. Several clusters can be added to one context.</p>
 <fieldset class="modes"><legend>Connect with</legend>
 <label class="inline"><input type="radio" name="method" value="kubeconfig" id="k-kc" {{if ne (index .Form "method") "token"}}checked{{end}}> A kubeconfig</label>
@@ -39,7 +36,7 @@
 </div>
 </div>
 
-<div class="t-s3">
+{{else}}<div class="t-s3">
 <fieldset class="modes"><legend>How</legend>
 <label class="inline"><input type="radio" name="mode" value="connect" id="s-con" {{if ne (index .Form "mode") "install"}}checked{{end}}> Connect to an existing S3</label>
 <label class="inline"><input type="radio" name="mode" value="install" id="s-ins" {{if eq (index .Form "mode") "install"}}checked{{end}} {{if not .Clusters}}disabled{{end}}> Install on a Kubernetes cluster (Garage)</label></fieldset>
@@ -65,7 +62,7 @@
 <label for="cs">Source password / token / secret key <span class="hint">(optional)</span></label><input id="cs" name="cred_secret" type="password" autocomplete="new-password">
 <p class="hint">Installed into namespace <code>shirimiri-{{.Context.Name}}</code> of that cluster as release <code>garage-&lt;name&gt;</code>. Setting up Garage's layout, keys and buckets is not automated yet.</p>
 </div>
-</div>
+</div>{{end}}
 {{if not .KeyOK}}<p class="hint err">SHIRIMIRI_SECRET_KEY is not set on the server, so credentials cannot be saved.</p>{{end}}
 <p class="hint">Credentials are encrypted and never shown again.</p>
 <p class="row"><button>Add</button><button type="button" class="ghost" id="add-close">Cancel</button></p>
