@@ -20,10 +20,14 @@ type fakeInstaller struct {
 	uninstall []string
 	err       error
 	uninstCfg []*rest.Config
+	onInstall func(engine.Request)
 }
 
 func (f *fakeInstaller) Install(_ context.Context, r engine.Request) (*engine.Result, error) {
 	f.reqs = append(f.reqs, r)
+	if f.onInstall != nil {
+		f.onInstall(r)
+	}
 	return &engine.Result{Status: "applied"}, f.err
 }
 

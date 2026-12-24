@@ -104,14 +104,15 @@ func paasInput(r *http.Request, ctxName, typ string) paas.Input {
 		Mode: r.FormValue("mode"), Endpoint: r.FormValue("endpoint"), Region: r.FormValue("region"), Access: r.FormValue("access_key"),
 		SecretKey: r.FormValue("secret_key"), PathStyle: r.FormValue("addressing"), Cluster: r.FormValue("cluster"),
 		SourceKind: r.FormValue("source_kind"), SourceURL: r.FormValue("source_url"), SourceEP: r.FormValue("source_endpoint"),
-		CredUser: r.FormValue("cred_user"), CredSecret: r.FormValue("cred_secret")}
+		CredUser: r.FormValue("cred_user"), CredSecret: r.FormValue("cred_secret"),
+		Values: r.FormValue("values"), SecretValues: r.FormValue("secret_values")}
 }
 
 // paasForm echoes what was typed, never a secret.
 func paasForm(r *http.Request) map[string]string {
 	m := map[string]string{"open": "1"}
 	for _, k := range []string{"name", "method", "kube_context", "server", "ca", "mode", "endpoint", "region", "access_key",
-		"addressing", "cluster", "source_kind", "source_url", "source_endpoint", "cred_user"} {
+		"addressing", "cluster", "source_kind", "source_url", "source_endpoint", "cred_user", "values"} {
 		m[k] = r.FormValue(k)
 	}
 	if r.FormValue("method") == paas.MethodToken && r.FormValue("server_token") != "" {

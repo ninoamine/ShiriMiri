@@ -8,7 +8,7 @@
 {{if eq .Type "kubernetes"}}<td>{{index .Config "server"}}</td>
 {{else}}<td>{{if eq (index .Config "mode") "install"}}Installed on {{index .Config "cluster"}} ({{index .Config "namespace"}}){{else}}{{index .Config "endpoint"}}{{end}}</td>{{end}}
 <td><span class="pill {{statusClass .Status}}">{{.Status}}</span>{{if .Message}}<div class="hint">{{.Message}}</div>{{end}}</td>
-<td><a href="{{$.Base}}/{{.Name}}">Edit</a></td></tr>{{end}}
+<td>{{if eq .Type "s3"}}<a href="{{$.Base}}/{{.Name}}/buckets">Buckets</a> · {{end}}<a href="{{$.Base}}/{{.Name}}">Edit</a></td></tr>{{end}}
 </tbody></table></div>
 {{else}}<div class="card empty"><p>No {{.PaasLabel}} PaaS in this context yet.</p>{{if eq .PaasType "kubernetes"}}<p class="hint">Use <strong>Add</strong> to connect a Kubernetes cluster first; services such as S3 can then be installed on it.</p>{{else}}<p class="hint">Use <strong>Add</strong> to connect an S3 service or install one on a Kubernetes cluster.</p>{{end}}</div>{{end}}
 
@@ -60,7 +60,10 @@
 <label for="se">S3 endpoint <span class="hint">(S3 source only)</span></label><input id="se" name="source_endpoint" type="text" value="{{index .Form "source_endpoint"}}" placeholder="https://s3.example.com">
 <label for="cu">Source user / access key <span class="hint">(optional)</span></label><input id="cu" name="cred_user" type="text" autocomplete="off" value="{{index .Form "cred_user"}}">
 <label for="cs">Source password / token / secret key <span class="hint">(optional)</span></label><input id="cs" name="cred_secret" type="password" autocomplete="new-password">
-<p class="hint">Installed into namespace <code>shirimiri-{{.Context.Name}}</code> of that cluster as release <code>garage-&lt;name&gt;</code>. Setting up Garage's layout, keys and buckets is not automated yet.</p>
+<label for="cv">Chart values <span class="hint">(YAML, optional)</span></label><textarea id="cv" name="values" spellcheck="false" placeholder="garage:&#10;  replicationFactor: 1">{{index .Form "values"}}</textarea>
+<label for="sv">Secret values <span class="hint">(optional, one path=value per line)</span></label><textarea id="sv" name="secret_values" spellcheck="false" autocomplete="off" placeholder="garage.defaultAccessKey=GK..."></textarea>
+<p class="hint">Secret values are merged over the chart values, stored encrypted and never shown again.</p>
+<p class="hint">Installed into namespace <code>shirimiri-{{.Context.Name}}</code> of that cluster as release <code>garage-&lt;name&gt;</code>. Garage lays out its storage itself (single node). ShiriMiri does not create access keys: create one in Garage, then enter it with the service's endpoint under Edit to manage buckets.</p>
 </div>
 </div>{{end}}
 {{if not .KeyOK}}<p class="hint err">SHIRIMIRI_SECRET_KEY is not set on the server, so credentials cannot be saved.</p>{{end}}

@@ -1,0 +1,20 @@
+{{define "head"}}{{end}}
+{{define "content"}}<div class="row"><h1><span class="dot" style="background:{{.Context.Color}}"></span> {{.One.Name}} · buckets</h1><span class="spacer"></span><a class="btn ghost" href="{{.Base}}/{{.One.Name}}">Edit service</a></div>
+<p class="hint">Buckets of the S3 service <strong>{{.One.Name}}</strong>. Cleaning rules are applied by ShiriMiri itself every hour, on any S3 provider.</p>
+<div class="card"><form method="post" action="{{.BucketsBase}}" class="row"><input name="bucket" type="text" required minlength="3" maxlength="63" placeholder="new-bucket-name"><button>Add bucket</button></form></div>
+{{range .Buckets}}{{$b := .Name}}<div class="card"><div class="row"><h2>{{.Name}}</h2><span class="spacer"></span>
+<details><summary>Delete…</summary><form method="post" action="{{$.BucketsBase}}/{{.Name}}/delete"><p class="hint">Only an empty bucket can be deleted.</p><button class="danger">Yes, delete {{.Name}}</button></form></details></div>
+{{with index $.Rules .Name}}<table><thead><tr><th>Folders in</th><th>Name matches</th><th>Delete when older than</th><th></th></tr></thead><tbody>
+{{range .}}<tr><td>{{if .Prefix}}{{.Prefix}}{{else}}the bucket root{{end}}</td><td><code>{{.Pattern}}</code></td><td>{{.AgeText}}</td>
+<td class="row"><form method="post" action="{{$.Base}}/{{$.One.Name}}/rules/{{.ID}}/preview"><button class="ghost">Preview</button></form>
+<form method="post" action="{{$.Base}}/{{$.One.Name}}/rules/{{.ID}}/run"><button class="danger">Run now</button></form>
+<form method="post" action="{{$.Base}}/{{$.One.Name}}/rules/{{.ID}}/delete"><button class="ghost">Remove</button></form></td></tr>
+{{if and $.ReportShown (eq $.ReportRule .ID)}}<tr><td colspan="4" id="report" class="flash ok"><strong>{{if $.ReportDry}}Preview — nothing was deleted.{{else}}Run finished.{{end}}</strong>
+{{if $.Report}}<table><thead><tr><th>Folder</th><th>Objects</th><th>Newest object</th><th></th></tr></thead><tbody>{{range $.Report}}<tr><td>{{.Name}}/</td><td>{{.Objects}}</td><td>{{ago .Newest}}</td><td>{{if .Delete}}{{if $.ReportDry}}would be deleted{{else}}deleted{{end}}{{else}}kept (too recent){{end}}</td></tr>{{end}}</tbody></table>
+{{else}}<p>No folder in {{if .Prefix}}{{.Prefix}}{{else}}the bucket root{{end}} has a name matching <code>{{.Pattern}}</code>. Check the pattern, and that "Folders live in" is the folder that contains them.</p>{{end}}</td></tr>{{end}}{{end}}</tbody></table>{{end}}
+<details><summary>Add a cleaning rule</summary><form method="post" action="{{$.BucketsBase}}/{{.Name}}/rules" class="dlg">
+<label>1. Where are the folders? <span class="hint">(a plain path, not a regex; empty = top of the bucket)</span></label><input name="prefix" type="text" placeholder="previews">
+<label>2. Which folders? <span class="hint">(regular expression on the folder name, which must match entirely)</span></label><input name="pattern" type="text" required placeholder="pr-[0-9]+">
+<label>3. When? <span class="hint">(delete when the folder's newest object is older than)</span></label><span style="display:flex;gap:.5rem"><input name="age" type="number" min="1" required value="30" style="width:6em"><select name="unit"><option value="minutes">minutes</option><option value="hours">hours</option><option value="days" selected>days</option></select></span>
+<p class="hint">With the example values: <code>previews/pr-12/…</code> goes once everything in it is older than the age. A folder is a name prefix, so its age is the age of its newest object. Use Preview before Run now.</p><button>Add rule</button></form></details></div>
+{{else}}<div class="card empty"><p>No buckets.</p></div>{{end}}<script>var r=document.getElementById("report");if(r)r.scrollIntoView({block:"center"});</script>{{end}}
