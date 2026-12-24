@@ -1,0 +1,152 @@
+package paas
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeS3 struct {
+	buckets map[string]map[string]time.Time // bucket -> key -> modified
+}
+
+func (f *fakeS3) ListBuckets(context.Context) ([]Bucket, error) {
+	var out []Bucket
+	for n := range f.buckets {
+		out = append(out, Bucket{Name: n})
+	}
+	return out, nil
+}
+func (f *fakeS3) MakeBucket(_ context.Context, n string) error {
+	if _, ok := f.buckets[n]; ok {
+		return errors.New("BucketAlreadyOwnedByYou")
+	}
+	f.buckets[n] = map[string]time.Time{}
+	return nil
+}
+func (f *fakeS3) RemoveBucket(_ context.Context, n string) error { delete(f.buckets, n); return nil }
+func (f *fakeS3) Objects(_ context.Context, b, prefix string, limit int) ([]Object, error) {
+	var out []Object
+	for k, m := range f.buckets[b] {
+		if strings.HasPrefix(k, prefix) {
+			if len(out) >= limit {
+				return out, errors.New("more than limit objects")
+			}
+			out = append(out, Object{Key: k, Modified: m})
+		}
+	}
+	return out, nil
+}
+func (f *fakeS3) RemoveObjects(_ context.Context, b string, keys []string) error {
+	for _, k := range keys {
+		delete(f.buckets[b], k)
+	}
+	return nil
+}
+
+func bucketSvc(t *testing.T) (*Service, *fakeS3) {
+	s, _, _ := newS3Svc(t)
+	f := &fakeS3{buckets: map[string]map[string]time.Time{}}
+	s.Dial = func(string, string, string, string, bool) (BucketClient, error) { return f, nil }
+	if err := s.Create(context.Background(), Input{Context: "dev", Name: "s", Type: TypeS3, Mode: Connect,
+		Endpoint: "https://s3.example.com", Access: "a", SecretKey: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	return s, f
+}
+
+func TestBucketAddDeleteRefusesNonEmpty(t *testing.T) {
+	s, f := bucketSvc(t)
+	ctx := context.Background()
+	if err := s.CreateBucket(ctx, "dev", "s", "Bad_Name"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad name: %v", err)
+	}
+	if err := s.CreateBucket(ctx, "dev", "s", "logs"); err != nil {
+		t.Fatal(err)
+	}
+	f.buckets["logs"]["a/b"] = time.Now()
+	if err := s.DeleteBucket(ctx, "dev", "s", "logs"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "not empty") {
+		t.Fatalf("non-empty: %v", err)
+	}
+	delete(f.buckets["logs"], "a/b")
+	if err := s.DeleteBucket(ctx, "dev", "s", "logs"); err != nil || len(f.buckets) != 0 {
+		t.Fatalf("empty: %v %v", err, f.buckets)
+	}
+}
+
+func TestCleanDeletesOldMatchingFoldersOnly(t *testing.T) {
+	s, f := bucketSvc(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	old, fresh := now.AddDate(0, 0, -40), now.AddDate(0, 0, -2)
+	f.buckets["bkt"] = map[string]time.Time{
+		"pr-1/a": old, "pr-1/b": old, // old, matches
+		"pr-2/a": old, "pr-2/b": fresh, // one fresh object keeps the folder
+		"main/a":   old, // old but does not match
+		"prod-x/a": old,
+		"top.txt":  old, // not in a folder
+	}
+	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "pr-[0-9]+", OlderThanDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "(", OlderThanDays: 30}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("bad regex: %v", err)
+	}
+	rules, _ := s.Rules(ctx, "dev", "s", "bkt")
+	fs, err := s.Clean(ctx, "dev", "s", rules[0].ID, true)
+	if err != nil || len(fs) != 1 || fs[0].Name != "pr-1" || fs[0].Objects != 2 || len(f.buckets["bkt"]) != 7 {
+		t.Fatalf("preview %v %v (%d left)", fs, err, len(f.buckets["bkt"]))
+	}
+	if _, err := s.Clean(ctx, "dev", "s", rules[0].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for k := range f.buckets["bkt"] {
+		left = append(left, k)
+	}
+	sort.Strings(left)
+	if strings.Join(left, ",") != "main/a,pr-2/a,pr-2/b,prod-x/a,top.txt" {
+		t.Fatalf("left %v", left)
+	}
+	// editing the service keeps the rules
+	if err := s.Update(ctx, Input{Context: "dev", Name: "s", Type: TypeS3, Endpoint: "https://s3.example.com", Access: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.Rules(ctx, "dev", "s", "bkt"); len(r) != 1 {
+		t.Fatalf("rules lost: %v", r)
+	}
+	if err := s.DeleteRule(ctx, "dev", "s", rules[0].ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBucketsOnInstalledNeedAccessKey(t *testing.T) {
+	s, _, _ := newS3Svc(t)
+	f := &fakeS3{buckets: map[string]map[string]time.Time{}}
+	s.Dial = func(_, _, ak, sk string, _ bool) (BucketClient, error) {
+		if ak != "GK1" || sk != "sek" {
+			return nil, errors.New("wrong key " + ak + sk)
+		}
+		return f, nil
+	}
+	addCluster(t, s, "k")
+	ctx := context.Background()
+	in := Input{Context: "dev", Name: "g", Type: TypeS3, Mode: Install, Cluster: "k", SourceKind: "git", SourceURL: DefaultGarageChart}
+	if err := s.Create(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListBuckets(ctx, "dev", "g"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("no key yet: %v", err)
+	}
+	in.Endpoint, in.Access, in.SecretKey = "http://garage.shirimiri-dev:3900", "GK1", "sek"
+	if err := s.Update(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListBuckets(ctx, "dev", "g"); err != nil {
+		t.Fatal(err)
+	}
+}

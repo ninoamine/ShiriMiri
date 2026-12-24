@@ -59,7 +59,7 @@ func New(s store.Store, c *contexts.Service, p *paas.Service) *UI {
 		"ago":         ago,
 		"statusClass": statusClass,
 	}
-	for _, p := range []string{"login", "setup", "contexts", "context", "settings", "paas", "paas_edit"} {
+	for _, p := range []string{"login", "setup", "contexts", "context", "settings", "paas", "paas_edit", "buckets"} {
 		u.pages[p] = template.Must(template.New("").Funcs(funcs).ParseFS(assets, "templates/base.html", "templates/"+p+".html"))
 	}
 	u.static = http.FileServerFS(assets)
@@ -95,6 +95,13 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{name}/paas/{type}/{paas}", u.authed(u.paasEdit))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}", u.authed(u.paasUpdate))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/delete", u.authed(u.paasDelete))
+	mux.HandleFunc("GET /c/{name}/paas/{type}/{paas}/buckets", u.authed(u.bucketsList))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets", u.authed(u.bucketCreate()))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets/{bucket}/delete", u.authed(u.bucketDelete()))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets/{bucket}/rules", u.authed(u.ruleAdd()))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/rules/{rule}/delete", u.authed(u.ruleDelete()))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/rules/{rule}/preview", u.authed(u.ruleRun(true)))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/rules/{rule}/run", u.authed(u.ruleRun(false)))
 	mux.HandleFunc("GET /settings/general", u.authed(u.settings))
 	mux.HandleFunc("POST /settings/general", u.authed(u.saveSettings))
 	mux.HandleFunc("POST /cache/refresh", u.authed(u.refresh))
@@ -143,6 +150,14 @@ type view struct {
 	Form      map[string]string
 	CSRFNote  string
 	NextAfter string
+
+	BucketsBase string
+	Buckets     []paas.Bucket
+	Rules       map[string][]paas.CleanRule
+	Report      []paas.Folder
+	ReportRule  string
+	ReportDry   bool
+	ReportShown bool
 }
 
 func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, page string, v *view) {

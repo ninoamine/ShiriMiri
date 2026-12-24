@@ -54,13 +54,15 @@ type Service struct {
 	Check Checker
 	// S3 services
 	CheckS3   S3Checker
+	Dial      BucketDialer // buckets
+	Now       func() time.Time
 	Installer Installer
 	Logf      func(string, ...any)
 	Sync      bool // run installs in the caller's goroutine (tests)
 }
 
 func New(s store.Store, box *credbox.Box, inst Installer) *Service {
-	return &Service{Store: s, Box: box, Check: CheckKube, CheckS3: CheckS3, Installer: inst}
+	return &Service{Store: s, Box: box, Check: CheckKube, CheckS3: CheckS3, Dial: DialBuckets, Installer: inst}
 }
 
 func (s *Service) logf(f string, a ...any) {
@@ -105,7 +107,8 @@ func invalid(f string, a ...any) error {
 // secretBlob is what gets encrypted. The CA certificate is public but is kept
 // here so a stored configuration is one unit.
 type secretBlob struct {
-	Secret     string `json:"secret,omitempty"` // S3 secret key or source credential
+	Secret     string `json:"secret,omitempty"`    // S3 secret key (connect) or chart source credential (install)
+	S3Secret   string `json:"s3_secret,omitempty"` // install: secret key of the installed service, entered by hand
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	Token      string `json:"token,omitempty"`
 	CA         string `json:"ca,omitempty"`

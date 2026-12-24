@@ -181,6 +181,7 @@ func serve(c *cache.Cache, valkey *kv.Valkey) error {
 	if err := ps.Recover(context.Background()); err != nil {
 		return err
 	}
+	go ps.RunCleaner(context.Background(), time.Hour)
 	ui := web.New(db, cs, ps).Handler()
 	top := http.NewServeMux()
 	top.Handle("/v1/", h)

@@ -141,8 +141,43 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 			return p, "", err
 		}
 		p.Config["cluster"], p.Config["namespace"], p.Config["release"] = cl.Name, ns, "garage-"+p.Name
+		// How to reach the installed service and the key to manage its buckets
+		// with. ShiriMiri does not create the key; it is made once in Garage.
+		if strings.TrimSpace(in.Endpoint) != "" {
+			u, err := parseEndpoint(in.Endpoint)
+			if err != nil {
+				return p, "", err
+			}
+			p.Config["endpoint"] = u.Scheme + "://" + u.Host
+		}
+		p.Config["region"], p.Config["access_key"] = strings.TrimSpace(in.Region), strings.TrimSpace(in.Access)
+		p.Config["addressing"] = in.PathStyle
+		if old != nil && p.Config["endpoint"] == "" {
+			p.Config["endpoint"] = old.Config["endpoint"]
+		}
 	default:
 		return p, "", invalid("choose whether to connect to an existing S3 service or install one")
+	}
+	blob := secretBlob{Secret: secret}
+	if p.Config["mode"] == Install {
+		blob.S3Secret = in.SecretKey
+		if old != nil && (secret == "" || in.SecretKey == "") && len(old.Secret) > 0 { // blank keeps what is stored
+			prev, err := s.open(old)
+			if err != nil {
+				return p, "", invalid("%v", err)
+			}
+			if secret == "" {
+				blob.Secret, secret = prev.Secret, prev.Secret
+			}
+			if in.SecretKey == "" {
+				blob.S3Secret = prev.S3Secret
+			}
+		}
+		if blob.Secret == "" && blob.S3Secret == "" {
+			return p, secret, nil
+		}
+		p.Secret, err = s.seal(in.Context, p.Name, blob)
+		return p, secret, err
 	}
 	if old != nil && secret == "" { // blank keeps the stored secret
 		p.Secret = old.Secret
@@ -151,7 +186,7 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 	if secret == "" {
 		return p, "", nil
 	}
-	p.Secret, err = s.seal(in.Context, p.Name, secretBlob{Secret: secret})
+	p.Secret, err = s.seal(in.Context, p.Name, blob)
 	return p, secret, err
 }
 
@@ -183,12 +218,15 @@ func (s *Service) updateS3(ctx context.Context, in Input, old *store.Paas) error
 	if err != nil {
 		return err
 	}
-	if secret == "" { // blank: keep the stored one
+	if secret == "" && p.Config["mode"] == Connect { // blank: keep the stored one
 		b, err := s.open(old)
 		if err != nil && len(old.Secret) > 0 {
 			return invalid("%v", err)
 		}
 		secret = b.Secret
+	}
+	if v := old.Config[cleanRulesKey]; v != "" { // the cleaning rules are not part of the form
+		p.Config[cleanRulesKey] = v
 	}
 	if p.Config["mode"] == Connect {
 		p.Status, p.Message = s.probeS3(ctx, p, secret)
@@ -271,7 +309,8 @@ func (s *Service) install(ctx context.Context, p store.Paas, secret string, forc
 		return fmt.Errorf("cluster %s: %w", p.Config["cluster"], err)
 	}
 	req := engine.Request{Release: p.Config["release"], Chart: p.Config["source_url"], Namespace: p.Config["namespace"],
-		CreateNamespace: true, Force: force, Refresh: force, Cluster: cfg}
+		CreateNamespace: true, Force: force, Refresh: force, Cluster: cfg,
+		Set: []string{"garage.singleNode=true"}} // Garage then lays out its storage itself
 	user := p.Config["cred_user"]
 	switch p.Config["source_kind"] {
 	case "oci":
