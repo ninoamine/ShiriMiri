@@ -61,12 +61,12 @@ func TestRealS3(t *testing.T) {
 	time.Sleep(4 * time.Second)
 	put("pr-2/new") // a folder with one recent object is kept
 	s.Now = func() time.Time { return t0.Add(30*24*time.Hour + 2*time.Second) }
-	if err := s.AddRule(ctx, "dev", "real", CleanRule{Bucket: bucket, Pattern: "pr-[0-9]+", OlderThanDays: 30}); err != nil {
+	if err := s.AddRule(ctx, "dev", "real", CleanRule{Bucket: bucket, Pattern: "pr-[0-9]+", OlderThanMin: 30 * 1440}); err != nil {
 		t.Fatal(err)
 	}
 	rules, _ := s.Rules(ctx, "dev", "real", bucket)
 	prev, err := s.Clean(ctx, "dev", "real", rules[0].ID, true)
-	if err != nil || len(prev) != 1 || prev[0].Name != "pr-1" || prev[0].Objects != 2 {
+	if err != nil || len(prev) != 2 || prev[0].Name != "pr-1" || !prev[0].Delete || prev[0].Objects != 2 || prev[1].Delete {
 		t.Fatalf("preview: %v %v", prev, err)
 	}
 	objs, _ := DialAndList(t, ctx, s)
@@ -74,7 +74,7 @@ func TestRealS3(t *testing.T) {
 		t.Fatalf("preview deleted something: %d objects", objs)
 	}
 	done, err := s.Clean(ctx, "dev", "real", rules[0].ID, false)
-	if err != nil || len(done) != 1 || done[0].Name != "pr-1" {
+	if err != nil || len(done) != 2 || done[0].Name != "pr-1" {
 		t.Fatalf("run: %v %v", done, err)
 	}
 	if n, keys := DialAndList(t, ctx, s); n != 4 {

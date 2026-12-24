@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -83,9 +84,13 @@ func (u *UI) bucketDelete() http.HandlerFunc {
 
 func (u *UI) ruleAdd() http.HandlerFunc {
 	return u.bucketsAct("Cleaning rule added.", func(r *http.Request, c *store.Context, name string) error {
-		days, _ := strconv.Atoi(r.FormValue("days"))
+		n, _ := strconv.Atoi(r.FormValue("age"))
+		mult := map[string]int{"minutes": 1, "hours": 60, "days": 1440}[r.FormValue("unit")]
+		if mult == 0 || n < 1 || n > 36500*1440/mult {
+			return fmt.Errorf("%w: give the age as a whole number and a unit", paas.ErrInvalid)
+		}
 		return u.Paas.AddRule(r.Context(), c.Name, name, paas.CleanRule{Bucket: r.PathValue("bucket"),
-			Prefix: r.FormValue("prefix"), Pattern: r.FormValue("pattern"), OlderThanDays: days})
+			Prefix: r.FormValue("prefix"), Pattern: r.FormValue("pattern"), OlderThanMin: n * mult})
 	})
 }
 

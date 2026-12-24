@@ -94,15 +94,15 @@ func TestCleanDeletesOldMatchingFoldersOnly(t *testing.T) {
 		"prod-x/a": old,
 		"top.txt":  old, // not in a folder
 	}
-	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "pr-[0-9]+", OlderThanDays: 30}); err != nil {
+	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "pr-[0-9]+", OlderThanMin: 30 * 1440}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "(", OlderThanDays: 30}); !errors.Is(err, ErrInvalid) {
+	if err := s.AddRule(ctx, "dev", "s", CleanRule{Bucket: "bkt", Pattern: "(", OlderThanMin: 30 * 1440}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad regex: %v", err)
 	}
 	rules, _ := s.Rules(ctx, "dev", "s", "bkt")
 	fs, err := s.Clean(ctx, "dev", "s", rules[0].ID, true)
-	if err != nil || len(fs) != 1 || fs[0].Name != "pr-1" || fs[0].Objects != 2 || len(f.buckets["bkt"]) != 7 {
+	if err != nil || len(fs) != 2 || fs[0].Name != "pr-1" || !fs[0].Delete || fs[0].Objects != 2 || fs[1].Name != "pr-2" || fs[1].Delete || len(f.buckets["bkt"]) != 7 {
 		t.Fatalf("preview %v %v (%d left)", fs, err, len(f.buckets["bkt"]))
 	}
 	if _, err := s.Clean(ctx, "dev", "s", rules[0].ID, false); err != nil {
@@ -218,5 +218,29 @@ func TestInstallValuesAndSecretValues(t *testing.T) {
 	in.Values = "a: [b"
 	if err := s.Update(ctx, in); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad yaml: %v", err)
+	}
+}
+
+func TestRuleAges(t *testing.T) {
+	if got := (CleanRule{OlderThanDays: 2}).AgeText(); got != "2 days" {
+		t.Fatalf("legacy days rule: %q", got)
+	}
+	for min, want := range map[int]string{1: "1 minute", 90: "90 minutes", 120: "2 hours", 1440: "1 day"} {
+		if got := (CleanRule{OlderThanMin: min}).AgeText(); got != want {
+			t.Fatalf("%d: %q", min, got)
+		}
+	}
+	s, _ := bucketSvc(t)
+	err := s.AddRule(context.Background(), "dev", "s", CleanRule{Bucket: "bkt", Prefix: "pr-[0-9]+", Pattern: "x", OlderThanMin: 5})
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "not a regular expression") {
+		t.Fatalf("regex in prefix: %v", err)
+	}
+	// a rule saved before minutes existed still cleans by its days
+	_, f := bucketSvc(t)
+	_ = f
+	objs := []Object{{Key: "pr-1/a", Modified: time.Now().Add(-49 * time.Hour)}}
+	fs, _, _ := plan(objs, CleanRule{Pattern: "pr-1", OlderThanDays: 2}, time.Now())
+	if len(fs) != 1 || !fs[0].Delete {
+		t.Fatalf("legacy: %v", fs)
 	}
 }

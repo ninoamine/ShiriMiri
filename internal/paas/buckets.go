@@ -223,9 +223,37 @@ func (s *Service) DeleteBucket(ctx context.Context, contextName, name, bucket st
 type CleanRule struct {
 	ID            string `json:"id"`
 	Bucket        string `json:"bucket"`
-	Prefix        string `json:"prefix,omitempty"` // where the folders live; empty: the bucket root
-	Pattern       string `json:"pattern"`          // regular expression the whole folder name must match
-	OlderThanDays int    `json:"days"`
+	Prefix        string `json:"prefix,omitempty"`  // where the folders live; empty: the bucket root
+	Pattern       string `json:"pattern"`           // regular expression the whole folder name must match
+	OlderThanDays int    `json:"days,omitempty"`    // rules saved before minutes existed
+	OlderThanMin  int    `json:"minutes,omitempty"` // the age, in minutes; wins over days
+}
+
+// Age is how old a folder's newest object must be before the folder goes.
+func (r CleanRule) Age() time.Duration {
+	if r.OlderThanMin > 0 {
+		return time.Duration(r.OlderThanMin) * time.Minute
+	}
+	return time.Duration(r.OlderThanDays) * 24 * time.Hour
+}
+
+// AgeText writes the age in the largest unit that divides it.
+func (r CleanRule) AgeText() string {
+	m := int(r.Age() / time.Minute)
+	switch {
+	case m%1440 == 0:
+		return plural(m/1440, "day")
+	case m%60 == 0:
+		return plural(m/60, "hour")
+	}
+	return plural(m, "minute")
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
 
 func rulesOf(p *store.Paas) []CleanRule {
@@ -280,8 +308,11 @@ func (s *Service) AddRule(ctx context.Context, contextName, name string, r Clean
 	if _, err := regexp.Compile(r.Pattern); err != nil {
 		return invalid("the regular expression is not valid: %v", err)
 	}
-	if r.OlderThanDays < 1 || r.OlderThanDays > 36500 {
-		return invalid("the age must be between 1 and 36500 days")
+	if strings.ContainsAny(r.Prefix, `*+?()[]{}|^$\\`) {
+		return invalid("\"Folders live in\" is a plain path such as previews, not a regular expression; put the regular expression in \"Folder name matches\"")
+	}
+	if r.OlderThanMin < 1 || r.OlderThanMin > 36500*1440 {
+		return invalid("the age must be at least 1 minute and at most 36500 days")
 	}
 	p, err := s.Store.GetPaas(ctx, contextName, TypeS3, name)
 	if err != nil {
@@ -315,11 +346,13 @@ func (s *Service) DeleteRule(ctx context.Context, contextName, name, id string) 
 	return s.saveRules(ctx, p, keep)
 }
 
-// Folder is one folder a rule selected.
+// Folder is one folder whose name a rule matches. Delete says whether it is
+// old enough to go; the others are kept for now.
 type Folder struct {
 	Name    string
 	Objects int
 	Newest  time.Time
+	Delete  bool
 }
 
 // Plan lists the folders a rule would delete now. It deletes nothing.
@@ -328,7 +361,7 @@ func plan(objs []Object, r CleanRule, now time.Time) ([]Folder, map[string][]str
 	if err != nil {
 		return nil, nil, err
 	}
-	limit := now.Add(-time.Duration(r.OlderThanDays) * 24 * time.Hour)
+	limit := now.Add(-r.Age())
 	byFolder := map[string]*Folder{}
 	keys := map[string][]string{}
 	for _, o := range objs {
@@ -352,8 +385,12 @@ func plan(objs []Object, r CleanRule, now time.Time) ([]Folder, map[string][]str
 	var out []Folder
 	sel := map[string][]string{}
 	for name, f := range byFolder {
-		if re.MatchString(name) && f.Newest.Before(limit) {
-			out = append(out, *f)
+		if !re.MatchString(name) {
+			continue
+		}
+		f.Delete = f.Newest.Before(limit)
+		out = append(out, *f)
+		if f.Delete {
 			sel[name] = keys[name]
 		}
 	}
@@ -391,6 +428,9 @@ func (s *Service) runRule(ctx context.Context, c BucketClient, r CleanRule, dryR
 		return folders, err
 	}
 	for _, f := range folders {
+		if !f.Delete {
+			continue
+		}
 		if err := c.RemoveObjects(ctx, r.Bucket, sel[f.Name]); err != nil {
 			return folders, fmt.Errorf("delete %s%s/: %w", r.Prefix, f.Name, err)
 		}
