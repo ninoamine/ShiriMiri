@@ -210,6 +210,21 @@ func (s *Service) buildS3(ctx context.Context, in Input, old *store.Paas) (p sto
 				blob.S3Secret = prev.S3Secret
 			}
 		}
+		// Either all of endpoint, access key and secret key are given, or none.
+		var have, missing []string
+		for _, f := range []struct{ name, v string }{{"endpoint", p.Config["endpoint"]}, {"access key", p.Config["access_key"]}, {"secret key", blob.S3Secret}} {
+			if f.v != "" {
+				have = append(have, f.name)
+			} else {
+				missing = append(missing, f.name)
+			}
+		}
+		if len(have) > 0 && len(missing) > 0 {
+			return p, "", invalid("to manage buckets this service needs its endpoint, access key and secret key together; still missing: %s (leave all three empty to skip)", strings.Join(missing, ", "))
+		}
+		if blob.S3Secret != "" {
+			p.Config["s3_secret_set"] = "1"
+		}
 		if blob.Secret == "" && blob.S3Secret == "" && len(blob.SecretValues) == 0 {
 			return p, secret, nil
 		}

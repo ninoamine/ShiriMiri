@@ -146,6 +146,21 @@ func TestBucketsOnInstalledNeedAccessKey(t *testing.T) {
 	if _, err := s.ListBuckets(ctx, "dev", "g"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no key yet: %v", err)
 	}
+	if err := s.Create(ctx, Input{Context: "dev", Name: "h", Type: TypeS3, Mode: Install, Cluster: "k", SourceKind: "git", SourceURL: DefaultGarageChart}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListBuckets(ctx, "dev", "h"); err == nil || !strings.Contains(err.Error(), "endpoint, access key, secret key") {
+		t.Fatalf("should name what is missing: %v", err)
+	}
+	half := in
+	half.Endpoint, half.Access = "http://garage.shirimiri-dev:3900", "GK1"
+	if err := s.Update(ctx, half); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "missing: secret key") {
+		t.Fatalf("endpoint and access key without secret: %v", err)
+	}
+	half.Endpoint, half.Access, half.SecretKey = "", "", "sek"
+	if err := s.Update(ctx, half); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "endpoint, access key") {
+		t.Fatalf("secret alone: %v", err)
+	}
 	in.Endpoint, in.Access, in.SecretKey = "http://garage.shirimiri-dev:3900", "GK1", "sek"
 	if err := s.Update(ctx, in); err != nil {
 		t.Fatal(err)

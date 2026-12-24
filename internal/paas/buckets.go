@@ -135,15 +135,21 @@ func (s *Service) client(ctx context.Context, contextName, name string) (*store.
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.Config["endpoint"] == "" || p.Config["access_key"] == "" {
-		return p, nil, invalid("give this service its endpoint and access key first (Edit); ShiriMiri does not create keys on a Garage it installed")
-	}
 	b, err := s.open(p)
-	if err != nil {
+	if err != nil && len(p.Secret) > 0 {
 		return p, nil, invalid("%v", err)
 	}
 	if p.Config["mode"] == Install {
 		b.Secret = b.S3Secret
+	}
+	var missing []string
+	for _, f := range []struct{ name, v string }{{"endpoint", p.Config["endpoint"]}, {"access key", p.Config["access_key"]}, {"secret key", b.Secret}} {
+		if f.v == "" {
+			missing = append(missing, f.name)
+		}
+	}
+	if len(missing) > 0 {
+		return p, nil, invalid("this service has no %s yet: set it under Edit service (ShiriMiri does not create keys on a Garage it installed)", strings.Join(missing, ", "))
 	}
 	if s.Dial == nil {
 		return p, nil, errors.New("no S3 client configured")
