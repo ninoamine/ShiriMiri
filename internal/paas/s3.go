@@ -75,8 +75,8 @@ func (s *Service) clusterFor(ctx context.Context, contextName, name string) (*st
 	if strings.TrimSpace(name) == "" {
 		return nil, invalid("choose the Kubernetes cluster to install on; add one first if this context has none")
 	}
-	c, err := s.Store.GetPaas(ctx, contextName, name)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && c.Type != TypeKubernetes) {
+	c, err := s.Store.GetPaas(ctx, contextName, TypeKubernetes, name)
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, invalid("%q is not a Kubernetes PaaS of this context", name)
 	}
 	return c, err
@@ -246,7 +246,7 @@ func (s *Service) startInstall(p store.Paas, secret string, force bool) {
 			status, msg = StatusFailed, err.Error()
 			s.logf("paas %s/%s install: %v", p.Context, p.Name, err)
 		}
-		cur, err := s.Store.GetPaas(ctx, p.Context, p.Name)
+		cur, err := s.Store.GetPaas(ctx, p.Context, p.Type, p.Name)
 		if err != nil { // deleted meanwhile
 			return
 		}

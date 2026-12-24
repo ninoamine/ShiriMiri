@@ -199,34 +199,51 @@ func TestPaasPagesAndContextDeleteGuard(t *testing.T) {
 	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
 	c.do("POST", "/settings/contexts", url.Values{"name": {"dev"}, "color": {"#112233"}})
 
-	w := c.do("GET", "/c/dev/paas", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "No PaaS in this context yet") || !strings.Contains(w.Body.String(), `href="/c/dev/paas"`) {
+	w := c.do("GET", "/c/dev/paas/kubernetes", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "No Kubernetes PaaS in this context yet") || !strings.Contains(w.Body.String(), `href="/c/dev/paas/kubernetes"`) {
 		t.Fatalf("empty list: %d %s", w.Code, w.Body.String())
 	}
 	// A refused form re-opens the dialog with the error and never echoes the token.
-	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"k"}, "method": {"token"}, "server_token": {"http://insecure"}, "token": {"tok-secret"}})
+	w = c.do("POST", "/c/dev/paas/kubernetes", url.Values{"name": {"k"}, "method": {"token"}, "server_token": {"http://insecure"}, "token": {"tok-secret"}})
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "https URL") || !strings.Contains(w.Body.String(), `<dialog id="add" open>`) || strings.Contains(w.Body.String(), "tok-secret") {
 		t.Fatalf("refused: %d", w.Code)
 	}
-	w = c.do("POST", "/c/dev/paas", url.Values{"name": {"staging"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"tok-secret"}})
+	w = c.do("POST", "/c/dev/paas/kubernetes", url.Values{"name": {"staging"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"tok-secret"}})
 	if w.Code != 303 {
 		t.Fatalf("add: %d %s", w.Code, w.Body.String())
 	}
-	w = c.do("GET", "/c/dev/paas", nil)
+	w = c.do("GET", "/c/dev/paas/kubernetes", nil)
 	if !strings.Contains(w.Body.String(), "https://k8s.example.com:6443") || !strings.Contains(w.Body.String(), "Kubernetes v1.36.1") || strings.Contains(w.Body.String(), "tok-secret") {
 		t.Fatalf("list: %s", w.Body.String())
 	}
-	if w = c.do("GET", "/c/dev/paas/staging", nil); w.Code != 200 || strings.Contains(w.Body.String(), "tok-secret") {
+	if w = c.do("GET", "/c/dev/paas/kubernetes/staging", nil); w.Code != 200 || strings.Contains(w.Body.String(), "tok-secret") {
 		t.Fatalf("edit page: %d", w.Code)
 	}
-	if w = c.do("POST", "/c/dev/paas/staging", url.Values{"server": {"https://k8s2.example.com:6443"}}); w.Code != 303 {
+	if w = c.do("POST", "/c/dev/paas/kubernetes/staging", url.Values{"server": {"https://k8s2.example.com:6443"}}); w.Code != 303 {
 		t.Fatalf("update: %d", w.Code)
+	}
+	// An S3 PaaS may reuse the name of a Kubernetes one; the same type may not.
+	same := url.Values{"name": {"staging"}, "mode": {"connect"}, "endpoint": {"http://minio:9000"}, "access_key": {"a"}, "secret_key": {"s"}}
+	if w = c.do("POST", "/c/dev/paas/s3", same); w.Code != 303 {
+		t.Fatalf("same name in another section: %d %s", w.Code, w.Body.String())
+	}
+	if w = c.do("POST", "/c/dev/paas/s3", same); w.Code != 409 {
+		t.Fatalf("same name in the same section: %d", w.Code)
+	}
+	if w = c.do("GET", "/c/dev/paas/s3/staging", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "minio") {
+		t.Fatalf("s3 edit page: %d", w.Code)
+	}
+	if w = c.do("POST", "/c/dev/paas/s3/staging/delete", nil); !strings.Contains(loc(w), "msg=") {
+		t.Fatalf("s3 delete: %s", loc(w))
+	}
+	if w = c.do("GET", "/c/dev/paas/kubernetes/staging", nil); w.Code != 200 {
+		t.Fatalf("the cluster must survive the S3 delete: %d", w.Code)
 	}
 	// A context that still has a PaaS cannot be deleted.
 	if w = c.do("POST", "/c/dev/delete", nil); !strings.Contains(loc(w), "PaaS") {
 		t.Fatalf("delete guard: %s", loc(w))
 	}
-	if w = c.do("POST", "/c/dev/paas/staging/delete", nil); !strings.Contains(loc(w), "msg=") {
+	if w = c.do("POST", "/c/dev/paas/kubernetes/staging/delete", nil); !strings.Contains(loc(w), "msg=") {
 		t.Fatalf("delete: %s", loc(w))
 	}
 	if w = c.do("POST", "/c/dev/delete", nil); strings.Contains(loc(w), "err=") {
@@ -256,46 +273,46 @@ func TestS3PaasNeedsAClusterAndRendersEverywhere(t *testing.T) {
 	c.do("POST", "/setup", url.Values{"username": {"admin"}, "password": {"correct horse battery"}, "confirm": {"correct horse battery"}})
 
 	// No cluster yet: the dialog says so and an install is refused.
-	w := c.do("GET", "/c/default/paas", nil)
+	w := c.do("GET", "/c/default/paas/s3", nil)
 	if !strings.Contains(w.Body.String(), "Installing needs a Kubernetes cluster") || !strings.Contains(w.Body.String(), "disabled") {
 		t.Fatalf("hint missing: %s", w.Body.String())
 	}
 	install := url.Values{"type": {"s3"}, "name": {"garage"}, "mode": {"install"}, "cluster": {"dev-01"}, "source_kind": {"git"}, "source_url": {paas.DefaultGarageChart}}
-	if w = c.do("POST", "/c/default/paas", install); w.Code != 422 || !strings.Contains(w.Body.String(), "add one first") && !strings.Contains(w.Body.String(), "not a Kubernetes PaaS") {
+	if w = c.do("POST", "/c/default/paas/s3", install); w.Code != 422 || !strings.Contains(w.Body.String(), "add one first") && !strings.Contains(w.Body.String(), "not a Kubernetes PaaS") {
 		t.Fatalf("install without cluster: %d", w.Code)
 	}
 	// Connecting to an existing S3 needs no cluster.
-	w = c.do("POST", "/c/default/paas", url.Values{"type": {"s3"}, "name": {"minio"}, "mode": {"connect"}, "endpoint": {"http://minio:9000"}, "access_key": {"a"}, "secret_key": {"s3-secret"}})
+	w = c.do("POST", "/c/default/paas/s3", url.Values{"type": {"s3"}, "name": {"minio"}, "mode": {"connect"}, "endpoint": {"http://minio:9000"}, "access_key": {"a"}, "secret_key": {"s3-secret"}})
 	if w.Code != 303 {
 		t.Fatalf("connect: %d %s", w.Code, w.Body.String())
 	}
 	// With a cluster the dialog offers it and the install goes through.
-	if w = c.do("POST", "/c/default/paas", url.Values{"type": {"kubernetes"}, "name": {"dev-01"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"t"}}); w.Code != 303 {
+	if w = c.do("POST", "/c/default/paas/kubernetes", url.Values{"type": {"kubernetes"}, "name": {"dev-01"}, "method": {"token"}, "server_token": {"https://k8s.example.com:6443"}, "token": {"t"}}); w.Code != 303 {
 		t.Fatalf("cluster: %d %s", w.Code, w.Body.String())
 	}
-	if w = c.do("GET", "/c/default/paas", nil); !strings.Contains(w.Body.String(), `<option value="dev-01"`) {
+	if w = c.do("GET", "/c/default/paas/s3", nil); !strings.Contains(w.Body.String(), `<option value="dev-01"`) {
 		t.Fatalf("cluster not offered: %s", w.Body.String())
 	}
-	if w = c.do("POST", "/c/default/paas", install); w.Code != 303 || len(inst.installed) != 1 || inst.installed[0] != "shirimiri-default/garage-garage" {
+	if w = c.do("POST", "/c/default/paas/s3", install); w.Code != 303 || len(inst.installed) != 1 || inst.installed[0] != "shirimiri-default/garage-garage" {
 		t.Fatalf("install: %d %v", w.Code, inst.installed)
 	}
-	list := c.do("GET", "/c/default/paas", nil).Body.String()
+	list := c.do("GET", "/c/default/paas/s3", nil).Body.String()
 	if !strings.Contains(list, "Installed on dev-01") || strings.Contains(list, "s3-secret") {
 		t.Fatalf("list: %s", list)
 	}
-	for _, n := range []string{"minio", "garage", "dev-01"} {
+	for _, n := range []string{"s3/minio", "s3/garage", "kubernetes/dev-01"} {
 		if w = c.do("GET", "/c/default/paas/"+n, nil); w.Code != 200 || strings.Contains(w.Body.String(), "s3-secret") {
 			t.Fatalf("edit page %s: %d", n, w.Code)
 		}
 	}
 	// The cluster that hosts garage cannot be deleted; the message says why.
-	if w = c.do("POST", "/c/default/paas/dev-01/delete", nil); !strings.Contains(loc(w), "err=") || !strings.Contains(loc(w), "garage") {
+	if w = c.do("POST", "/c/default/paas/kubernetes/dev-01/delete", nil); !strings.Contains(loc(w), "err=") || !strings.Contains(loc(w), "garage") {
 		t.Fatalf("cluster delete: %s", loc(w))
 	}
-	if w = c.do("POST", "/c/default/paas/garage/delete", nil); !strings.Contains(loc(w), "msg=") {
+	if w = c.do("POST", "/c/default/paas/s3/garage/delete", nil); !strings.Contains(loc(w), "msg=") {
 		t.Fatalf("uninstall: %s", loc(w))
 	}
-	if w = c.do("POST", "/c/default/paas/dev-01/delete", nil); !strings.Contains(loc(w), "msg=") {
+	if w = c.do("POST", "/c/default/paas/kubernetes/dev-01/delete", nil); !strings.Contains(loc(w), "msg=") {
 		t.Fatalf("cluster delete after: %s", loc(w))
 	}
 }

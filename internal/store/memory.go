@@ -168,19 +168,19 @@ func (m *Memory) ListPaas(_ context.Context, c string) ([]Paas, error) {
 	return out, nil
 }
 
-func (m *Memory) find(c, n string) int {
+func (m *Memory) find(c, t, n string) int {
 	for i, p := range m.paas {
-		if strings.EqualFold(p.Context, c) && strings.EqualFold(p.Name, n) {
+		if strings.EqualFold(p.Context, c) && p.Type == t && strings.EqualFold(p.Name, n) {
 			return i
 		}
 	}
 	return -1
 }
 
-func (m *Memory) GetPaas(_ context.Context, c, n string) (*Paas, error) {
+func (m *Memory) GetPaas(_ context.Context, c, t, n string) (*Paas, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if i := m.find(c, n); i >= 0 {
+	if i := m.find(c, t, n); i >= 0 {
 		p := m.paas[i]
 		return &p, nil
 	}
@@ -190,7 +190,7 @@ func (m *Memory) GetPaas(_ context.Context, c, n string) (*Paas, error) {
 func (m *Memory) CreatePaas(_ context.Context, p Paas) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.find(p.Context, p.Name) >= 0 {
+	if m.find(p.Context, p.Type, p.Name) >= 0 {
 		return ErrExists
 	}
 	p.ID, p.CreatedAt, p.UpdatedAt = int64(len(m.paas)+1), time.Now(), time.Now()
@@ -201,7 +201,7 @@ func (m *Memory) CreatePaas(_ context.Context, p Paas) error {
 func (m *Memory) UpdatePaas(_ context.Context, p Paas) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	i := m.find(p.Context, p.Name)
+	i := m.find(p.Context, p.Type, p.Name)
 	if i < 0 {
 		return ErrNotFound
 	}
@@ -210,10 +210,10 @@ func (m *Memory) UpdatePaas(_ context.Context, p Paas) error {
 	return nil
 }
 
-func (m *Memory) DeletePaas(_ context.Context, c, n string) error {
+func (m *Memory) DeletePaas(_ context.Context, c, t, n string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	i := m.find(c, n)
+	i := m.find(c, t, n)
 	if i < 0 {
 		return ErrNotFound
 	}

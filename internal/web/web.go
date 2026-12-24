@@ -89,11 +89,12 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{name}", u.authed(u.detail))
 	mux.HandleFunc("POST /c/{name}", u.authed(u.update))
 	mux.HandleFunc("POST /c/{name}/delete", u.authed(u.remove))
-	mux.HandleFunc("GET /c/{name}/paas", u.authed(u.paasList))
-	mux.HandleFunc("POST /c/{name}/paas", u.authed(u.paasCreate))
-	mux.HandleFunc("GET /c/{name}/paas/{paas}", u.authed(u.paasEdit))
-	mux.HandleFunc("POST /c/{name}/paas/{paas}", u.authed(u.paasUpdate))
-	mux.HandleFunc("POST /c/{name}/paas/{paas}/delete", u.authed(u.paasDelete))
+	mux.HandleFunc("GET /c/{name}/paas", u.authed(u.paasIndex))
+	mux.HandleFunc("GET /c/{name}/paas/{type}", u.authed(u.paasList))
+	mux.HandleFunc("POST /c/{name}/paas/{type}", u.authed(u.paasCreate))
+	mux.HandleFunc("GET /c/{name}/paas/{type}/{paas}", u.authed(u.paasEdit))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}", u.authed(u.paasUpdate))
+	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/delete", u.authed(u.paasDelete))
 	mux.HandleFunc("GET /settings/general", u.authed(u.settings))
 	mux.HandleFunc("POST /settings/general", u.authed(u.saveSettings))
 	mux.HandleFunc("POST /cache/refresh", u.authed(u.refresh))
@@ -131,6 +132,9 @@ type view struct {
 	Paas      []store.Paas
 	One       *store.Paas
 	KeyOK     bool
+	PaasType  string // kubernetes | s3: the section of the PaaS menu
+	PaasLabel string
+	Base      string   // URL of that section
 	Clusters  []string // names of the context's Kubernetes PaaS
 	DefChart  string
 	Msg, Err  string

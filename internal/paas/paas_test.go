@@ -57,7 +57,7 @@ func TestKubeconfigIsEncryptedAndChecked(t *testing.T) {
 	if (*hosts)[0] != "https://127.0.0.1:6443|sup3r-s3cret-token" {
 		t.Fatalf("checked %v", *hosts)
 	}
-	p, _ := db.GetPaas(ctx, "dev", "staging")
+	p, _ := db.GetPaas(ctx, "dev", TypeKubernetes, "staging")
 	if p.Status != StatusConnected || p.Message != "Kubernetes v1.36.1" || p.Type != TypeKubernetes {
 		t.Fatalf("%+v", p)
 	}
@@ -111,7 +111,7 @@ func TestLoopbackFailureExplainsWhatToDo(t *testing.T) {
 	if err := s.Create(context.Background(), Input{Context: "dev", Name: "local", Method: MethodKubeconfig, Kubeconfig: kubeconfig}); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := db.GetPaas(context.Background(), "dev", "local")
+	p, _ := db.GetPaas(context.Background(), "dev", TypeKubernetes, "local")
 	if p.Status != StatusUnreachable || !strings.Contains(p.Message, "kubernetes.docker.internal") || !strings.Contains(p.Message, "connection refused") {
 		t.Fatalf("%+v", p)
 	}
@@ -165,10 +165,10 @@ func TestUpdateKeepsBlankSecretsAndDeleteForgets(t *testing.T) {
 	if cfg, _ := s.Config(ctx, "dev", "c"); string(cfg.CAData) != "PEM1" {
 		t.Fatal("blank CA must keep the stored one")
 	}
-	if err := s.Delete(ctx, "dev", "c", false); err != nil {
+	if err := s.Delete(ctx, "dev", TypeKubernetes, "c", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.GetPaas(ctx, "dev", "c"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := db.GetPaas(ctx, "dev", TypeKubernetes, "c"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("row should be gone")
 	}
 }
@@ -200,15 +200,15 @@ func TestCheckKubeAgainstAPIServer(t *testing.T) {
 	if err := s.Create(ctx, Input{Context: "dev", Name: "ok", Method: MethodToken, Server: srv.URL, Token: "good", CA: ca}); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := db.GetPaas(ctx, "dev", "ok"); p.Status != StatusConnected || p.Message != "Kubernetes v1.36.1" {
+	if p, _ := db.GetPaas(ctx, "dev", TypeKubernetes, "ok"); p.Status != StatusConnected || p.Message != "Kubernetes v1.36.1" {
 		t.Fatalf("%+v", p)
 	}
 	_ = s.Create(ctx, Input{Context: "dev", Name: "badtok", Method: MethodToken, Server: srv.URL, Token: "bad", CA: ca})
-	if p, _ := db.GetPaas(ctx, "dev", "badtok"); p.Status != StatusUnreachable {
+	if p, _ := db.GetPaas(ctx, "dev", TypeKubernetes, "badtok"); p.Status != StatusUnreachable {
 		t.Fatalf("bad token: %+v", p)
 	}
 	_ = s.Create(ctx, Input{Context: "dev", Name: "noca", Method: MethodToken, Server: srv.URL, Token: "good"})
-	if p, _ := db.GetPaas(ctx, "dev", "noca"); p.Status != StatusUnreachable || !strings.Contains(p.Message, "certificate") {
+	if p, _ := db.GetPaas(ctx, "dev", TypeKubernetes, "noca"); p.Status != StatusUnreachable || !strings.Contains(p.Message, "certificate") {
 		t.Fatalf("untrusted cert must fail with an explanation: %+v", p)
 	}
 }

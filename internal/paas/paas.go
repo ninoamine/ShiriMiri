@@ -253,8 +253,8 @@ func (s *Service) List(ctx context.Context, contextName string) ([]store.Paas, e
 	return s.Store.ListPaas(ctx, contextName)
 }
 
-func (s *Service) Get(ctx context.Context, contextName, name string) (*store.Paas, error) {
-	return s.Store.GetPaas(ctx, contextName, name)
+func (s *Service) Get(ctx context.Context, contextName, typ, name string) (*store.Paas, error) {
+	return s.Store.GetPaas(ctx, contextName, typ, name)
 }
 
 // Create validates, tests the connection and saves. A cluster that cannot be
@@ -277,7 +277,10 @@ func (s *Service) Create(ctx context.Context, in Input) error {
 
 // Update edits a cluster. Blank kubeconfig and token keep the stored ones.
 func (s *Service) Update(ctx context.Context, in Input) error {
-	old, err := s.Store.GetPaas(ctx, in.Context, in.Name)
+	if in.Type == "" {
+		in.Type = TypeKubernetes
+	}
+	old, err := s.Store.GetPaas(ctx, in.Context, in.Type, in.Name)
 	if err != nil {
 		return err
 	}
@@ -296,8 +299,8 @@ func (s *Service) Update(ctx context.Context, in Input) error {
 // Delete removes a PaaS. A cluster is only forgotten (never touched), and not
 // while a service is installed on it. An installed S3 is uninstalled first;
 // with force the record goes even when that fails, and the cluster is left alone.
-func (s *Service) Delete(ctx context.Context, contextName, name string, force bool) error {
-	p, err := s.Store.GetPaas(ctx, contextName, name)
+func (s *Service) Delete(ctx context.Context, contextName, typ, name string, force bool) error {
+	p, err := s.Store.GetPaas(ctx, contextName, typ, name)
 	if err != nil {
 		return err
 	}
@@ -321,18 +324,15 @@ func (s *Service) Delete(ctx context.Context, contextName, name string, force bo
 			return err
 		}
 	}
-	return s.Store.DeletePaas(ctx, contextName, name)
+	return s.Store.DeletePaas(ctx, contextName, p.Type, p.Name)
 }
 
 // Config returns the client configuration of a stored cluster, for the
 // features that deploy to it.
 func (s *Service) Config(ctx context.Context, contextName, name string) (*rest.Config, error) {
-	p, err := s.Store.GetPaas(ctx, contextName, name)
+	p, err := s.Store.GetPaas(ctx, contextName, TypeKubernetes, name)
 	if err != nil {
 		return nil, err
-	}
-	if p.Type != TypeKubernetes {
-		return nil, invalid("%q is not a Kubernetes PaaS", name)
 	}
 	b, err := s.open(p)
 	if err != nil {
