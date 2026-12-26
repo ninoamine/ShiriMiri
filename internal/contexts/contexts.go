@@ -229,11 +229,43 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 	} else if len(ps) > 0 {
 		return fmt.Errorf("%w: this context still has %d PaaS; delete them first", ErrInvalid, len(ps))
 	}
+	if es, err := s.Store.ListEnvironments(ctx, name); err != nil {
+		return err
+	} else if len(es) > 0 {
+		return fmt.Errorf("%w: this context still has %d environment(s); delete them first", ErrInvalid, len(es))
+	}
 	if err := s.Store.DeleteContext(ctx, name); err != nil {
 		return err
 	}
 	s.invalidate(ctx, name)
 	return nil
+}
+
+// ListEnvironments returns the environments of a context, by name.
+func (s *Service) ListEnvironments(ctx context.Context, contextName string) ([]store.Environment, error) {
+	return s.Store.ListEnvironments(ctx, contextName)
+}
+
+// CreateEnvironment validates and adds an environment to an existing context.
+func (s *Service) CreateEnvironment(ctx context.Context, e store.Environment) error {
+	e.Name = strings.TrimSpace(e.Name)
+	e.Description = strings.TrimSpace(e.Description)
+	if !nameRe.MatchString(e.Name) {
+		return fmt.Errorf("%w: a name is 1 to 63 letters, digits or dashes", ErrInvalid)
+	}
+	if len(e.Description) > maxDescription {
+		return fmt.Errorf("%w: description is longer than %d characters", ErrInvalid, maxDescription)
+	}
+	c, err := s.Get(ctx, e.Context)
+	if err != nil {
+		return err
+	}
+	e.Context = c.Name
+	return s.Store.CreateEnvironment(ctx, e)
+}
+
+func (s *Service) DeleteEnvironment(ctx context.Context, contextName, name string) error {
+	return s.Store.DeleteEnvironment(ctx, contextName, name)
 }
 
 // Refresh drops everything cached (contexts and fetched sources) so the next

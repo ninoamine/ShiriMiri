@@ -16,6 +16,7 @@ type Memory struct {
 	sessions map[string]int64
 	settings map[string]string
 	paas     []Paas
+	envs     []Environment
 	Reads    int // number of ListContexts/GetContext calls, to prove cache hits
 }
 
@@ -229,5 +230,49 @@ func (m *Memory) InterruptedPaas(context.Context) error {
 			m.paas[i].Status = "failed"
 		}
 	}
+	return nil
+}
+
+func (m *Memory) ListEnvironments(_ context.Context, c string) ([]Environment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Environment{}
+	for _, e := range m.envs {
+		if strings.EqualFold(e.Context, c) {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
+}
+
+func (m *Memory) findEnv(c, n string) int {
+	for i, e := range m.envs {
+		if strings.EqualFold(e.Context, c) && strings.EqualFold(e.Name, n) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Memory) CreateEnvironment(_ context.Context, e Environment) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.findEnv(e.Context, e.Name) >= 0 {
+		return ErrExists
+	}
+	e.CreatedAt = time.Now()
+	m.envs = append(m.envs, e)
+	return nil
+}
+
+func (m *Memory) DeleteEnvironment(_ context.Context, c, n string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := m.findEnv(c, n)
+	if i < 0 {
+		return ErrNotFound
+	}
+	m.envs = append(m.envs[:i], m.envs[i+1:]...)
 	return nil
 }

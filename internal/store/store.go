@@ -45,6 +45,14 @@ type Paas struct {
 	UpdatedAt time.Time
 }
 
+// Environment is a named entry inside a context (staging, production...).
+type Environment struct {
+	Context     string    `json:"context"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 type User struct {
 	ID   int64
 	Name string
@@ -66,6 +74,10 @@ type Store interface {
 	DeletePaas(ctx context.Context, contextName, typ, name string) error
 	// InterruptedPaas marks every "installing" row failed (the server restarted mid-install).
 	InterruptedPaas(ctx context.Context) error
+
+	ListEnvironments(ctx context.Context, contextName string) ([]Environment, error)
+	CreateEnvironment(ctx context.Context, e Environment) error
+	DeleteEnvironment(ctx context.Context, contextName, name string) error
 
 	// CreateFirstUser inserts a user only while the users table is empty.
 	CreateFirstUser(ctx context.Context, name, hash string) error
@@ -361,5 +373,38 @@ func (p *PG) DeletePaas(ctx context.Context, contextName, typ, name string) erro
 
 func (p *PG) InterruptedPaas(ctx context.Context) error {
 	_, err := p.pool.Exec(ctx, `UPDATE paas SET status='failed', message='interrupted by a server restart; delete it and add it again', updated_at=now() WHERE status='installing'`)
+	return err
+}
+
+func (p *PG) ListEnvironments(ctx context.Context, contextName string) ([]Environment, error) {
+	rows, err := p.pool.Query(ctx, `SELECT context, name, description, created_at FROM environments WHERE lower(context)=lower($1) ORDER BY lower(name)`, contextName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Environment{}
+	for rows.Next() {
+		var e Environment
+		if err := rows.Scan(&e.Context, &e.Name, &e.Description, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (p *PG) CreateEnvironment(ctx context.Context, e Environment) error {
+	_, err := p.pool.Exec(ctx, `INSERT INTO environments (context, name, description) VALUES ($1,$2,$3)`, e.Context, e.Name, e.Description)
+	if isUnique(err) {
+		return ErrExists
+	}
+	return err
+}
+
+func (p *PG) DeleteEnvironment(ctx context.Context, contextName, name string) error {
+	t, err := p.pool.Exec(ctx, `DELETE FROM environments WHERE lower(context)=lower($1) AND lower(name)=lower($2)`, contextName, name)
+	if err == nil && t.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }

@@ -13,14 +13,17 @@
     </div></details>
   {{if .Current}}<nav><div class="side-label">{{.Current}}</div>
     <a href="/c/{{.Current}}" class="{{if eq .Page "context"}}on{{end}}">Overview</a>
-    <div class="side-label sub">PaaS</div>
+    <details class="grp" data-key="paas" open><summary class="side-label sub">PaaS</summary>
     <a href="/c/{{.Current}}/paas/kubernetes" class="sub {{if and (or (eq .Page "paas") (eq .Page "paas_edit")) (eq .PaasType "kubernetes")}}on{{end}}">Kubernetes</a>
-    <a href="/c/{{.Current}}/paas/s3" class="sub {{if and (or (eq .Page "paas") (eq .Page "paas_edit")) (eq .PaasType "s3")}}on{{end}}">S3</a></nav>{{end}}
+    <a href="/c/{{.Current}}/paas/s3" class="sub {{if and (or (eq .Page "paas") (eq .Page "paas_edit")) (eq .PaasType "s3")}}on{{end}}">S3</a></details>
+    <details class="grp" data-key="environments" open><summary class="side-label sub">Environments</summary>
+    {{range .SideEnvs}}<a href="/c/{{$.Current}}#environments" class="sub">{{.Name}}</a>{{else}}<a href="/c/{{.Current}}#environments" class="sub muted">None yet</a>{{end}}</details></nav>{{end}}
   <nav><div class="side-label">Settings</div>
     <a href="/settings/general" class="{{if eq .Page "settings"}}on{{end}}">General</a>
-    <a href="/settings/contexts" class="{{if or (eq .Page "contexts") (eq .Page "context")}}on{{end}}">Contexts</a></nav>
+    <a href="/settings/contexts" class="{{if eq .Page "contexts"}}on{{end}}">Contexts</a></nav>
   <div class="user"><span>{{.User}}</span><form method="post" action="/logout"><button>Sign out</button></form></div>
 </aside>
+<script src="/static/menu.js" defer></script>
 {{end}}
 <div class="content"><main{{if not .User}} class="center"{{end}}>
 {{if .Msg}}<div class="flash ok" role="status">{{.Msg}}</div>{{end}}{{if .Err}}<div class="flash err" role="alert">{{.Err}}</div>{{end}}
