@@ -5,6 +5,14 @@
 <label for="l">Labels</label><textarea id="l" name="labels">{{if .Form}}{{index .Form "labels"}}{{else}}{{labels .Context.Labels}}{{end}}</textarea>
 <p class="hint">One key=value per line. The name cannot be changed.</p>
 <p class="row"><button>Save</button><a class="btn ghost" href="/settings/contexts">Back</a></p></form></div>
+<div class="card"><h2>Environments</h2>
+{{if .Envs}}<table><thead><tr><th>Name</th><th>Description</th><th></th></tr></thead><tbody>
+{{range .Envs}}<tr><td>{{.Name}}</td><td>{{.Description}}</td><td><form method="post" action="/c/{{$.Context.Name}}/environments/{{.Name}}/delete"><button class="danger">Delete</button></form></td></tr>
+{{end}}</tbody></table>{{else}}<p class="hint">No environment yet.</p>{{end}}
+<form method="post" action="/c/{{.Context.Name}}/environments">
+<label for="en">Name</label><input id="en" name="name" type="text" maxlength="63" required value="{{index .Form "env_name"}}">
+<label for="ed">Description</label><input id="ed" name="description" type="text" maxlength="500" value="{{index .Form "env_description"}}">
+<p class="row"><button>Add environment</button></p></form></div>
 {{if ne .Context.Name "default"}}<div class="card"><h2>Delete</h2>
 <details><summary>Delete this context…</summary>
 <form method="post" action="/c/{{.Context.Name}}/delete"><p class="hint">This cannot be undone.</p><button class="danger">Yes, delete {{.Context.Name}}</button></form></details></div>{{end}}

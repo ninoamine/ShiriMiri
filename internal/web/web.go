@@ -89,6 +89,8 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{name}", u.authed(u.detail))
 	mux.HandleFunc("POST /c/{name}", u.authed(u.update))
 	mux.HandleFunc("POST /c/{name}/delete", u.authed(u.remove))
+	mux.HandleFunc("POST /c/{name}/environments", u.authed(u.envCreate))
+	mux.HandleFunc("POST /c/{name}/environments/{env}/delete", u.authed(u.envDelete))
 	mux.HandleFunc("GET /c/{name}/paas", u.authed(u.paasIndex))
 	mux.HandleFunc("GET /c/{name}/paas/{type}", u.authed(u.paasList))
 	mux.HandleFunc("POST /c/{name}/paas/{type}", u.authed(u.paasCreate))
@@ -136,6 +138,7 @@ type view struct {
 	Current   string // selected context name
 	Contexts  []store.Context
 	Context   *store.Context
+	Envs      []store.Environment
 	Paas      []store.Paas
 	One       *store.Paas
 	KeyOK     bool
@@ -374,7 +377,50 @@ func (u *UI) detail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	u.render(w, r, http.StatusOK, "context", &view{Context: c, Current: c.Name})
+	u.renderContext(w, r, http.StatusOK, c, &view{})
+}
+
+func (u *UI) renderContext(w http.ResponseWriter, r *http.Request, status int, c *store.Context, v *view) {
+	envs, err := u.Contexts.ListEnvironments(r.Context(), c.Name)
+	if err != nil {
+		log.Printf("list environments: %v", err)
+	}
+	v.Context, v.Current, v.Envs = c, c.Name, envs
+	u.render(w, r, status, "context", v)
+}
+
+func (u *UI) envCreate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	cur, err := u.Contexts.Get(r.Context(), r.PathValue("name"))
+	if err != nil {
+		redirect(w, r, "/settings/contexts", "", "That context does not exist.")
+		return
+	}
+	err = u.Contexts.CreateEnvironment(r.Context(), store.Environment{Context: cur.Name, Name: r.FormValue("name"), Description: r.FormValue("description")})
+	if err != nil {
+		msg, status := "Could not save the environment.", http.StatusInternalServerError
+		switch {
+		case errors.Is(err, store.ErrExists):
+			msg, status = "An environment with this name already exists in this context (names are not case sensitive).", http.StatusConflict
+		case errors.Is(err, contexts.ErrInvalid):
+			msg, status = strings.TrimPrefix(err.Error(), "invalid: "), http.StatusUnprocessableEntity
+		default:
+			log.Printf("create environment: %v", err)
+		}
+		u.renderContext(w, r, status, cur, &view{Err: msg, Form: map[string]string{"env_name": r.FormValue("name"), "env_description": r.FormValue("description")}})
+		return
+	}
+	redirect(w, r, "/c/"+url.PathEscape(cur.Name), "Environment created.", "")
+}
+
+func (u *UI) envDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := u.Contexts.DeleteEnvironment(r.Context(), name, r.PathValue("env")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("delete environment: %v", err)
+		redirect(w, r, "/c/"+url.PathEscape(name), "", "Could not delete the environment.")
+		return
+	}
+	redirect(w, r, "/c/"+url.PathEscape(name), "Environment deleted.", "")
 }
 
 func (u *UI) update(w http.ResponseWriter, r *http.Request) {
@@ -399,7 +445,7 @@ func (u *UI) update(w http.ResponseWriter, r *http.Request) {
 		}
 		edited := *cur
 		edited.Description, edited.Color = r.FormValue("description"), r.FormValue("color")
-		u.render(w, r, status, "context", &view{Context: &edited, Current: cur.Name, Err: msg, Form: formMap(r)})
+		u.renderContext(w, r, status, &edited, &view{Err: msg, Form: formMap(r)})
 		return
 	}
 	redirect(w, r, "/c/"+url.PathEscape(cur.Name), "Context saved.", "")

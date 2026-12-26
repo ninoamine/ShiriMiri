@@ -316,3 +316,40 @@ func TestS3PaasNeedsAClusterAndRendersEverywhere(t *testing.T) {
 		t.Fatalf("cluster delete after: %s", loc(w))
 	}
 }
+
+func TestEnvironmentsInAContext(t *testing.T) {
+	c, _, _ := loggedIn(t)
+	c.do("POST", "/settings/contexts", url.Values{"name": {"qa"}, "color": {"#aabbcc"}})
+	add := func(name string) *httptest.ResponseRecorder {
+		return c.do("POST", "/c/qa/environments", url.Values{"name": {name}, "description": {"first"}})
+	}
+	if w := add("staging"); w.Code != 303 {
+		t.Fatalf("create: %d", w.Code)
+	}
+	if w := add("Staging"); w.Code != 409 {
+		t.Errorf("duplicate: %d", w.Code)
+	}
+	if w := add("bad name"); w.Code != 422 {
+		t.Errorf("invalid: %d", w.Code)
+	}
+	if w := c.do("POST", "/c/nope/environments", url.Values{"name": {"x"}}); w.Code != 303 || !strings.Contains(loc(w), "err=") {
+		t.Errorf("unknown context: %d %s", w.Code, loc(w))
+	}
+	if b := c.do("GET", "/c/qa", nil).Body.String(); !strings.Contains(b, "staging") || !strings.Contains(b, "first") {
+		t.Error("environment not listed")
+	}
+	// the same name can exist in another context
+	if w := c.do("POST", "/c/default/environments", url.Values{"name": {"staging"}}); w.Code != 303 {
+		t.Errorf("same name elsewhere: %d", w.Code)
+	}
+	if w := c.do("POST", "/c/qa/delete", nil); !strings.Contains(loc(w), "err=") {
+		t.Errorf("context deleted with environments: %s", loc(w))
+	}
+	c.do("POST", "/c/qa/environments/staging/delete", nil)
+	if b := c.do("GET", "/c/qa", nil).Body.String(); strings.Contains(b, "first") {
+		t.Error("environment not deleted")
+	}
+	if w := c.do("POST", "/c/qa/delete", nil); strings.Contains(loc(w), "err=") {
+		t.Errorf("empty context not deletable: %s", loc(w))
+	}
+}
