@@ -70,12 +70,6 @@ func (u *UI) bucketsAct(done string, f func(r *http.Request, c *store.Context, n
 	}
 }
 
-func (u *UI) bucketCreate() http.HandlerFunc {
-	return u.bucketsAct("Bucket created.", func(r *http.Request, c *store.Context, name string) error {
-		return u.Paas.CreateBucket(r.Context(), c.Name, name, r.FormValue("bucket"))
-	})
-}
-
 func (u *UI) bucketDelete() http.HandlerFunc {
 	return u.bucketsAct("Bucket deleted.", func(r *http.Request, c *store.Context, name string) error {
 		return u.Paas.DeleteBucket(r.Context(), c.Name, name, r.PathValue("bucket"))

@@ -38,7 +38,7 @@ func TestRealS3(t *testing.T) {
 		}
 	}
 	bucket := "shiri-it"
-	if err := s.CreateBucket(ctx, "dev", "real", bucket); err != nil {
+	if err := mc.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil { // buckets are not created by ShiriMiri
 		t.Fatal(err)
 	}
 	bs, err := s.ListBuckets(ctx, "dev", "real")

@@ -43,7 +43,6 @@ type Object struct {
 // interface so tests can replace the network.
 type BucketClient interface {
 	ListBuckets(ctx context.Context) ([]Bucket, error)
-	MakeBucket(ctx context.Context, name string) error
 	RemoveBucket(ctx context.Context, name string) error
 	// Objects lists every object under prefix, recursively, stopping after limit.
 	Objects(ctx context.Context, bucket, prefix string, limit int) ([]Object, error)
@@ -83,10 +82,6 @@ func (m minioClient) ListBuckets(ctx context.Context) ([]Bucket, error) {
 		out = append(out, Bucket{Name: b.Name, Created: b.CreationDate})
 	}
 	return out, nil
-}
-
-func (m minioClient) MakeBucket(ctx context.Context, name string) error {
-	return m.c.MakeBucket(ctx, name, minio.MakeBucketOptions{})
 }
 
 func (m minioClient) RemoveBucket(ctx context.Context, name string) error {
@@ -172,20 +167,6 @@ func (s *Service) ListBuckets(ctx context.Context, contextName, name string) ([]
 	bs, err := c.ListBuckets(ctx)
 	sort.Slice(bs, func(i, j int) bool { return bs[i].Name < bs[j].Name })
 	return bs, err
-}
-
-func (s *Service) CreateBucket(ctx context.Context, contextName, name, bucket string) error {
-	bucket = strings.TrimSpace(bucket)
-	if !bucketRe.MatchString(bucket) || strings.Contains(bucket, "..") {
-		return invalid("a bucket name has 3 to 63 lowercase letters, digits, dots or dashes, and starts and ends with a letter or digit")
-	}
-	_, c, err := s.client(ctx, contextName, name)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := bucketTimeout(ctx)
-	defer cancel()
-	return c.MakeBucket(ctx, bucket)
 }
 
 // DeleteBucket removes an empty bucket. A bucket that still holds objects is
