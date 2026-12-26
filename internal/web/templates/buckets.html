@@ -1,7 +1,6 @@
 {{define "head"}}{{end}}
 {{define "content"}}<div class="row"><h1><span class="dot" style="background:{{.Context.Color}}"></span> {{.One.Name}} · buckets</h1><span class="spacer"></span><a class="btn ghost" href="{{.Base}}/{{.One.Name}}">Edit service</a></div>
-<p class="hint">Buckets of the S3 service <strong>{{.One.Name}}</strong>. Cleaning rules are applied by ShiriMiri itself every hour, on any S3 provider.</p>
-<div class="card"><form method="post" action="{{.BucketsBase}}" class="row"><input name="bucket" type="text" required minlength="3" maxlength="63" placeholder="new-bucket-name"><button>Add bucket</button></form></div>
+<p class="hint">Buckets of the S3 service <strong>{{.One.Name}}</strong>. Buckets are not created here. Cleaning rules are applied by ShiriMiri itself every hour, on any S3 provider.</p>
 {{range .Buckets}}{{$b := .Name}}<div class="card"><div class="row"><h2>{{.Name}}</h2><span class="spacer"></span>
 <details><summary>Delete…</summary><form method="post" action="{{$.BucketsBase}}/{{.Name}}/delete"><p class="hint">Only an empty bucket can be deleted.</p><button class="danger">Yes, delete {{.Name}}</button></form></details></div>
 {{with index $.Rules .Name}}<table><thead><tr><th>Folders in</th><th>Name matches</th><th>Delete when older than</th><th></th></tr></thead><tbody>
