@@ -24,13 +24,6 @@ func (f *fakeS3) ListBuckets(context.Context) ([]Bucket, error) {
 	}
 	return out, nil
 }
-func (f *fakeS3) MakeBucket(_ context.Context, n string) error {
-	if _, ok := f.buckets[n]; ok {
-		return errors.New("BucketAlreadyOwnedByYou")
-	}
-	f.buckets[n] = map[string]time.Time{}
-	return nil
-}
 func (f *fakeS3) RemoveBucket(_ context.Context, n string) error { delete(f.buckets, n); return nil }
 func (f *fakeS3) Objects(_ context.Context, b, prefix string, limit int) ([]Object, error) {
 	var out []Object
@@ -62,15 +55,10 @@ func bucketSvc(t *testing.T) (*Service, *fakeS3) {
 	return s, f
 }
 
-func TestBucketAddDeleteRefusesNonEmpty(t *testing.T) {
+func TestBucketDeleteRefusesNonEmpty(t *testing.T) {
 	s, f := bucketSvc(t)
 	ctx := context.Background()
-	if err := s.CreateBucket(ctx, "dev", "s", "Bad_Name"); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad name: %v", err)
-	}
-	if err := s.CreateBucket(ctx, "dev", "s", "logs"); err != nil {
-		t.Fatal(err)
-	}
+	f.buckets["logs"] = map[string]time.Time{}
 	f.buckets["logs"]["a/b"] = time.Now()
 	if err := s.DeleteBucket(ctx, "dev", "s", "logs"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "not empty") {
 		t.Fatalf("non-empty: %v", err)

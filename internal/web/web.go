@@ -96,7 +96,6 @@ func (u *UI) Handler() http.Handler {
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}", u.authed(u.paasUpdate))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/delete", u.authed(u.paasDelete))
 	mux.HandleFunc("GET /c/{name}/paas/{type}/{paas}/buckets", u.authed(u.bucketsList))
-	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets", u.authed(u.bucketCreate()))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets/{bucket}/delete", u.authed(u.bucketDelete()))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/buckets/{bucket}/rules", u.authed(u.ruleAdd()))
 	mux.HandleFunc("POST /c/{name}/paas/{type}/{paas}/rules/{rule}/delete", u.authed(u.ruleDelete()))
