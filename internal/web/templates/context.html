@@ -5,7 +5,7 @@
 <label for="l">Labels</label><textarea id="l" name="labels">{{if .Form}}{{index .Form "labels"}}{{else}}{{labels .Context.Labels}}{{end}}</textarea>
 <p class="hint">One key=value per line. The name cannot be changed.</p>
 <p class="row"><button>Save</button><a class="btn ghost" href="/settings/contexts">Back</a></p></form></div>
-<div class="card"><h2>Environments</h2>
+<div class="card" id="environments"><h2>Environments</h2>
 {{if .Envs}}<table><thead><tr><th>Name</th><th>Description</th><th></th></tr></thead><tbody>
 {{range .Envs}}<tr><td>{{.Name}}</td><td>{{.Description}}</td><td><form method="post" action="/c/{{$.Context.Name}}/environments/{{.Name}}/delete"><button class="danger">Delete</button></form></td></tr>
 {{end}}</tbody></table>{{else}}<p class="hint">No environment yet.</p>{{end}}

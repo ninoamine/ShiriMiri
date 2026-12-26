@@ -138,6 +138,7 @@ type view struct {
 	Contexts  []store.Context
 	Context   *store.Context
 	Envs      []store.Environment
+	SideEnvs  []store.Environment // environments of the selected context, for the menu
 	Paas      []store.Paas
 	One       *store.Paas
 	KeyOK     bool
@@ -168,6 +169,11 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, page str
 		v.User = usr.Name
 		if cs, err := u.Contexts.List(r.Context()); err == nil {
 			v.Contexts = cs
+		}
+		if v.Current != "" {
+			if es, err := u.Contexts.ListEnvironments(r.Context(), v.Current); err == nil {
+				v.SideEnvs = es
+			}
 		}
 	}
 	if v.Msg == "" {

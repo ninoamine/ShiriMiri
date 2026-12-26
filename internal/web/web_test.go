@@ -338,6 +338,10 @@ func TestEnvironmentsInAContext(t *testing.T) {
 	if b := c.do("GET", "/c/qa", nil).Body.String(); !strings.Contains(b, "staging") || !strings.Contains(b, "first") {
 		t.Error("environment not listed")
 	}
+	// the menu lists them under a collapsible heading on every page of the context
+	if b := c.do("GET", "/c/qa/paas/s3", nil).Body.String(); !strings.Contains(b, `<summary class="side-label sub">Environments</summary>`) || !strings.Contains(b, `class="sub">staging</a>`) {
+		t.Error("environment missing from the menu")
+	}
 	// the same name can exist in another context
 	if w := c.do("POST", "/c/default/environments", url.Values{"name": {"staging"}}); w.Code != 303 {
 		t.Errorf("same name elsewhere: %d", w.Code)

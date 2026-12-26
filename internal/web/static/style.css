@@ -64,3 +64,9 @@ label.inline{display:flex;gap:.5rem;align-items:center;font-weight:400;margin:.3
 .hint.err{color:var(--danger)}
 .dlg:has(#k-kc:checked) .k-tok,.dlg:has(#k-tok:checked) .k-kc{display:none}
 .dlg:has(#s-con:checked) .s-ins,.dlg:has(#s-ins:checked) .s-con{display:none}
+
+aside nav details.grp>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:.3rem;user-select:none}
+aside nav details.grp>summary::-webkit-details-marker{display:none}
+aside nav details.grp>summary::before{content:"▾";font-size:.8rem}
+aside nav details.grp:not([open])>summary::before{content:"▸"}
+aside nav a.sub.muted{color:#8a93ad;font-style:italic}
